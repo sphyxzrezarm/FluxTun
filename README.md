@@ -23,5 +23,5 @@ The app is free and has no ads. If you use it regularly, you can leave a tip:
 
 Приложение бесплатное и без рекламы. Если оно вам подходит, можно отправить чаевые:
 
-- [Boosty](https://boosty.to)
-- [CloudTips (СБП)](https://cloudtips.ru)
+- [Boosty](https://boosty.to/sphyx/donate)
+- [CloudTips (СБП)](https://pay.cloudtips.ru/p/7c9346d7)
