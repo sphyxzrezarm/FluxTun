@@ -18,7 +18,6 @@ The app is free and has no ads. If you use it regularly, you can leave a tip:
 
 - [Boosty](https://boosty.to/sphyx/donate)
 - [CloudTips (SBP)](https://pay.cloudtips.ru/p/7c9346d7)
-- [Telegram](https://t.me/sphyx_dev)
 
 ## Поддержать разработку
 
@@ -26,4 +25,10 @@ The app is free and has no ads. If you use it regularly, you can leave a tip:
 
 - [Boosty](https://boosty.to/sphyx/donate)
 - [CloudTips (СБП)](https://pay.cloudtips.ru/p/7c9346d7)
-- [Telegram-канал](https://t.me/sphyx_dev)
+
+## Telegram-канал/Telegram channel
+
+Тут выходят все новости про разработку приложений, будущие планы и личная жизнь.
+Here come all the news about application development, future plans and personal life.
+
+- [Telegram](https://t.me/sphyx_dev)
