@@ -29,6 +29,7 @@ The app is free and has no ads. If you use it regularly, you can leave a tip:
 ## Telegram-канал/Telegram channel
 
 Тут выходят все новости про разработку приложений, будущие планы и личная жизнь.
+
 Here come all the news about application development, future plans and personal life.
 
 - [Telegram](https://t.me/sphyx_dev)
