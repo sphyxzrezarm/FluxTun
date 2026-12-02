@@ -260,7 +260,7 @@ fn write_uninstall_key(dir: &Path) -> Result<(), String> {
     let exe = dir.join("fluxtun.exe");
     let size_kb = ((NETPULSE.len() + UNINSTALL.len() + SING_BOX.len() + WINTUN.len()) / 1024) as u32;
     key.set_value("DisplayName", &"FluxTun").map_err(|error| error.to_string())?;
-    key.set_value("DisplayVersion", &"1.0.0").map_err(|error| error.to_string())?;
+    key.set_value("DisplayVersion", &env!("CARGO_PKG_VERSION")).map_err(|error| error.to_string())?;
     key.set_value("Publisher", &"FluxTun").map_err(|error| error.to_string())?;
     key.set_value("InstallLocation", &format!("{}\\", dir.display()))
         .map_err(|error| error.to_string())?;

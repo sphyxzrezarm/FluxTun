@@ -27,7 +27,7 @@ const AUTO_AGENTS: [(&str, HappHeaders); 7] = [
     ("clash-verge/v2.0.3", HappHeaders::None),
     ("FlClash/v0.8.72", HappHeaders::None),
     ("HiddifyNext/2.5.7", HappHeaders::None),
-    ("FluxTun/1.0.0", HappHeaders::None),
+    ("FluxTun/1.0.1", HappHeaders::None),
 ];
 
 #[derive(Clone, Copy)]
@@ -651,7 +651,7 @@ mod tests {
         assert!(!agents[3].contains("x-hwid:"));
         assert!(agents[4].contains("user-agent: flclash/v0.8.72"));
         assert!(agents[5].contains("user-agent: hiddifynext/2.5.7"));
-        assert!(agents[6].contains("user-agent: fluxtun/1.0.0"));
+        assert!(agents[6].contains("user-agent: fluxtun/1.0.1"));
         assert!(!agents[6].contains("x-hwid:"));
         assert!(fetched.body.contains("Frankfurt"));
         assert!(fetched.body.contains("Ваш ID"));

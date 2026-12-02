@@ -93,13 +93,46 @@ button {
   --faint: rgba(28, 32, 48, 0.4);
   --glass: rgba(255, 255, 255, 0.55);
   --glass-strong: rgba(255, 255, 255, 0.72);
-  --stroke: rgba(255, 255, 255, 0.9);
-  --shadow: 0 16px 36px rgba(48, 58, 110, 0.12);
+  --stroke: rgba(15, 23, 42, 0.12);
+  --shadow: 0 1px 2px 0 rgb(15 23 42 / 0.06);
   color-scheme: light;
   background-color: rgba(244, 246, 255, 0.96);
   background-image:
     radial-gradient(120% 70% at 0% -10%, color-mix(in srgb, var(--accent) 34%, white), transparent 54%),
     radial-gradient(90% 60% at 100% 100%, color-mix(in srgb, var(--accent-2) 28%, white), transparent 48%);
+}
+
+.shell[data-theme="light"] .glass {
+  border-color: rgb(15 23 42 / 0.1);
+  box-shadow: 0 1px 2px 0 rgb(15 23 42 / 0.06);
+}
+
+.shell[data-theme="light"] .text-btn,
+.shell[data-theme="light"] .ghost-btn,
+.shell[data-theme="light"] .seg button:not(.active) {
+  background: rgb(15 23 42 / 0.05);
+  border: 1px solid rgb(15 23 42 / 0.15);
+  color: rgb(30 41 59);
+  box-shadow: 0 1px 2px 0 rgb(15 23 42 / 0.05);
+}
+
+.shell[data-theme="light"] .text-btn:hover,
+.shell[data-theme="light"] .ghost-btn:hover,
+.shell[data-theme="light"] .seg button:not(.active):hover {
+  background: rgb(15 23 42 / 0.1);
+}
+
+.shell[data-theme="light"] .search,
+.shell[data-theme="light"] .glass-select-trigger {
+  background: #fff;
+  border: 1px solid rgb(203 213 225 / 0.9);
+  color: rgb(15 23 42);
+  box-shadow: 0 1px 2px 0 rgb(15 23 42 / 0.05);
+}
+
+.shell[data-theme="light"] .search:hover,
+.shell[data-theme="light"] .glass-select-trigger:hover {
+  background: rgb(248 250 252);
 }
 
 .workspace {
@@ -1051,7 +1084,7 @@ button {
   padding: 0;
   border-radius: 999px;
 }
-.swatch.active { outline: 2px solid white; outline-offset: 2px; }
+.swatch { border: 0; }
 
 .dialog-backdrop,
 .toast-wrap {

@@ -1,4 +1,5 @@
 import { useEffect, useState } from "react";
+import { Check } from "lucide-react";
 import { invoke } from "../lib/api";
 import { GlassSelect } from "./GlassSelect";
 import { Switch } from "./Switch";
@@ -78,15 +79,30 @@ export function SettingsView() {
         <section className="setting glass">
           <div className="mb-2 text-sm" style={{ color: "var(--muted)" }}>{t(lang, "accent")}</div>
           <div className="swatches">
-            {accents.map((accent) => (
-              <button
-                key={accent.id}
-                className={settings.accent === accent.id ? "swatch active" : "swatch"}
-                style={{ background: accent.color }}
-                aria-label={accent.id}
-                onClick={() => void patch({ accent: accent.id })}
-              />
-            ))}
+            {accents.map((accent) => {
+              const active = settings.accent === accent.id;
+              const light = settings.theme === "light";
+              return (
+                <button
+                  key={accent.id}
+                  type="button"
+                  className={[
+                    "swatch relative transition-transform",
+                    active ? "scale-110" : "",
+                    active && light ? "ring-2 ring-slate-900/80 ring-offset-2 ring-offset-white" : "",
+                    active && !light ? "ring-2 ring-white ring-offset-2 ring-offset-[#141824]" : "",
+                  ]
+                    .filter(Boolean)
+                    .join(" ")}
+                  style={{ background: accent.color }}
+                  aria-label={accent.id}
+                  aria-pressed={active}
+                  onClick={() => void patch({ accent: accent.id })}
+                >
+                  {active ? <Check className="absolute inset-0 m-auto h-3.5 w-3.5 text-white stroke-[3]" aria-hidden /> : null}
+                </button>
+              );
+            })}
           </div>
         </section>
         <section className="setting glass">

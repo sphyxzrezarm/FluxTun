@@ -48,7 +48,7 @@ const initial: UiState = {
     coreFound: false,
     activeCoreEngine: "",
   },
-  appVersion: "1.0.0",
+  appVersion: "1.0.1",
 };
 
 interface AppStore {
