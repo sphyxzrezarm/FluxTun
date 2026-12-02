@@ -1,3 +1,5 @@
+<img width="1280" height="360" alt="fluxtun-banner(1)" src="https://github.com/user-attachments/assets/bd70ccbe-a42b-43ee-9f75-7473c907d9c0" />
+
 # FluxTun
 
 ![Version](https://img.shields.io/badge/version-1.0.0-8b7cff)
