@@ -1,0 +1,76 @@
+{
+  "$schema": "https://schema.tauri.app/config/2",
+  "productName": "FluxTun",
+  "version": "1.0.0",
+  "identifier": "com.fluxtun.app",
+  "build": {
+    "frontendDist": "../dist",
+    "devUrl": "http://127.0.0.1:1420",
+    "beforeDevCommand": "npm run dev",
+    "beforeBuildCommand": "npm run build"
+  },
+  "app": {
+    "withGlobalTauri": false,
+    "windows": [
+      {
+        "label": "main",
+        "title": "FluxTun",
+        "width": 860,
+        "height": 560,
+        "minWidth": 780,
+        "minHeight": 500,
+        "resizable": true,
+        "fullscreen": false,
+        "decorations": false,
+        "transparent": true,
+        "shadow": true,
+        "center": true,
+        "visible": true,
+        "skipTaskbar": false,
+        "dragDropEnabled": false,
+        "zoomHotkeysEnabled": false,
+        "backgroundColor": "#00000000"
+      },
+      {
+        "label": "overlay",
+        "title": "FluxTun Overlay",
+        "url": "index.html?window=overlay",
+        "width": 440,
+        "height": 120,
+        "resizable": false,
+        "fullscreen": false,
+        "decorations": false,
+        "transparent": true,
+        "shadow": false,
+        "alwaysOnTop": true,
+        "skipTaskbar": true,
+        "visible": false,
+        "center": false,
+        "focus": false,
+        "dragDropEnabled": false,
+        "zoomHotkeysEnabled": false,
+        "backgroundColor": "#00000000"
+      }
+    ],
+    "security": {
+      "csp": "default-src 'self'; img-src 'self' asset: http://asset.localhost data:; style-src 'self' 'unsafe-inline'; script-src 'self'; connect-src 'self' ipc: http://ipc.localhost http://127.0.0.1:1420 ws://127.0.0.1:1420"
+    }
+  },
+  "bundle": {
+    "active": true,
+    "targets": ["nsis"],
+    "resources": {
+      "resources/sing-box.exe": "resources/sing-box.exe",
+      "resources/wintun.dll": "resources/wintun.dll",
+      "resources/xray.exe": "resources/xray.exe",
+      "resources/geoip.dat": "resources/geoip.dat",
+      "resources/geosite.dat": "resources/geosite.dat"
+    },
+    "icon": [
+      "icons/32x32.png",
+      "icons/128x128.png",
+      "icons/128x128@2x.png",
+      "icons/icon.ico"
+    ]
+  }
+}

@@ -1,0 +1,1112 @@
+use std::sync::{Arc, Mutex, MutexGuard};
+use std::time::Duration;
+
+use tauri::{AppHandle, Emitter, Manager, State};
+
+use crate::config_gen::build_config;
+use crate::core::{self, Core, Hooks};
+use crate::xray_gen::{self, choose_engine};
+use crate::elevate;
+use crate::models::{text, ImportResult, SettingsPatch, UiState};
+use crate::parser::{self, is_subscription_url};
+use crate::store::{self, Store};
+use crate::subscription::{fetch_subscription, fetch_subscription_for_refresh};
+use crate::system_proxy;
+
+pub struct AppState {
+    pub inner: Mutex<Session>,
+}
+
+pub struct Session {
+    pub store: Store,
+    pub core: Core,
+}
+
+fn current_lang(app: &AppHandle) -> String {
+    let state = app.state::<AppState>();
+    let session = lock(&state.inner);
+    session.store.lang().to_string()
+}
+
+pub fn lock(mutex: &Mutex<Session>) -> MutexGuard<'_, Session> {
+    mutex.lock().unwrap_or_else(|poison| poison.into_inner())
+}
+
+pub fn shutdown(app: &AppHandle) {
+    if let Some(state) = app.try_state::<AppState>() {
+        lock(&state.inner).core.stop();
+    }
+}
+
+pub fn emit_state(app: &AppHandle) {
+    let view = snapshot(app);
+    let _ = app.emit("core-state", view);
+    crate::overlay::publish(app);
+}
+
+fn snapshot(app: &AppHandle) -> UiState {
+    let found = core::locate_core(app).is_some() && core::locate_xray(app).is_some();
+    let state = app.state::<AppState>();
+    let session = lock(&state.inner);
+    let active_core = if matches!(session.core.status.as_str(), "connected" | "connecting") {
+        session.core.engine.clone()
+    } else {
+        String::new()
+    };
+    UiState {
+        settings: session.store.db.settings.clone(),
+        subscriptions: session.store.db.subscriptions.clone(),
+        servers: session.store.db.servers.iter().map(Into::into).collect(),
+        connection: crate::models::ConnectionView {
+            status: session.core.status.clone(),
+            server_id: session.core.server_id.clone(),
+            connected_at: session.core.connected_at,
+            error: session.core.error.clone(),
+            is_admin: elevate::is_admin(),
+            core_found: found,
+            active_core,
+        },
+        app_version: env!("CARGO_PKG_VERSION").into(),
+    }
+}
+
+fn hooks(app: &AppHandle) -> Hooks {
+    let log_app = app.clone();
+    let exit_app = app.clone();
+    let ready_app = app.clone();
+    Hooks {
+        on_log: Arc::new(move |line| {
+            {
+                let state = log_app.state::<AppState>();
+                lock(&state.inner).core.push_log(line.clone());
+            }
+            let _ = log_app.emit("core-log", line);
+        }),
+        on_exit: Arc::new(move |generation, code, detail| {
+            let should_emit = {
+                let state = exit_app.state::<AppState>();
+                let mut session = lock(&state.inner);
+                if session.core.generation() != generation {
+                    false
+                } else {
+                    let lang = session.store.lang().to_string();
+                    let engine = if session.core.engine.is_empty() { "ядро".to_string() } else { session.core.engine.clone() };
+                    let message = if detail.trim().is_empty() {
+                        text(
+                            &lang,
+                            &format!("{engine} завершился (код {code:?})"),
+                            &format!("{engine} exited (code {code:?})"),
+                        )
+                    } else {
+                        detail.trim().to_string()
+                    };
+                    session.core.mark_failed(message);
+                    let _ = system_proxy::disable();
+                    true
+                }
+            };
+            if should_emit {
+                emit_state(&exit_app);
+            }
+        }),
+        on_ready: Arc::new(move |generation| {
+            let state = ready_app.state::<AppState>();
+            let mut session = lock(&state.inner);
+            if session.core.generation() != generation || session.core.status != "connecting" {
+                return Err(session.core.error.clone().unwrap_or_else(|| "stopped".into()));
+            }
+            let mode = session.store.db.settings.mode.clone();
+            let lang = session.store.lang().to_string();
+            let port = if session.core.listen_port != 0 {
+                session.core.listen_port
+            } else {
+                crate::models::mixed_port(&session.store.db.settings)
+            };
+            let server_id = session.core.server_id.clone().unwrap_or_default();
+            if mode == "system" {
+                if let Err(error) = system_proxy::enable(&lang, port) {
+                    let message = system_proxy::proxy_error(&lang, error);
+                    session.core.stop();
+                    session.core.status = "error".into();
+                    session.core.error = Some(message.clone());
+                    drop(session);
+                    emit_state(&ready_app);
+                    return Err(message);
+                }
+            }
+            session.core.mark_connected(server_id);
+            drop(session);
+            emit_state(&ready_app);
+            Ok(())
+        }),
+    }
+}
+
+fn begin_connect(session: &mut Session, app: &AppHandle) -> Result<std::sync::mpsc::Receiver<()>, String> {
+    let lang = session.store.lang().to_string();
+    let mode = session.store.db.settings.mode.clone();
+    if mode != "system" && mode != "tun" {
+        return Err(text(&lang, "Неизвестный режим", "Unknown mode"));
+    }
+    if mode == "tun" && !elevate::is_admin() {
+        return Err("need_admin".into());
+    }
+    let server = session
+        .store
+        .selected()
+        .cloned()
+        .ok_or_else(|| "no_server".to_string())?;
+    let settings = session.store.db.settings.clone();
+    let engine = choose_engine(&server, &settings);
+    let dir = store::data_dir();
+    std::fs::create_dir_all(&dir).map_err(|error| error.to_string())?;
+    let (exe, config_path, listen_port) = if engine == "xray" {
+        let exe = core::locate_xray(app).ok_or_else(|| {
+            text(
+                &lang,
+                "Не найден xray.exe. Запустите node scripts/fetch-core.js.",
+                "xray.exe was not found. Run node scripts/fetch-core.js.",
+            )
+        })?;
+        core::ensure_xray_assets(&exe)?;
+        if mode == "tun" {
+            core::ensure_wintun(&exe)?;
+            if let Some(dll) = exe.parent().map(|dir| dir.join("wintun.dll")) {
+                session.core.push_log(format!("wintun.dll: {}", dll.display()));
+            }
+        }
+        let plan = xray_gen::build_xray_config(&server, &settings)?;
+        session.core.push_log(format!("xray socks {} http {}", plan.socks_port, plan.http_port));
+        let config_path = dir.join("xray_config.json");
+        let body = serde_json::to_string_pretty(&plan.config).map_err(|error| error.to_string())?;
+        std::fs::write(&config_path, body).map_err(|error| error.to_string())?;
+        (exe, config_path, plan.http_port)
+    } else {
+        let exe = core::locate_core(app).ok_or_else(|| {
+            text(
+                &lang,
+                "Не найден sing-box.exe. Положите ядро и wintun.dll в src-tauri/resources.",
+                "sing-box.exe was not found. Place the core and wintun.dll in src-tauri/resources.",
+            )
+        })?;
+        if mode == "tun" {
+            core::ensure_wintun(&exe)?;
+            if let Some(dll) = exe.parent().map(|dir| dir.join("wintun.dll")) {
+                session.core.push_log(format!("wintun.dll: {}", dll.display()));
+            }
+        }
+        let config = build_config(&server, &settings)?;
+        let config_path = dir.join("sing-box.json");
+        let body = serde_json::to_string_pretty(&config).map_err(|error| error.to_string())?;
+        std::fs::write(&config_path, body).map_err(|error| error.to_string())?;
+        (exe, config_path, crate::models::mixed_port(&settings))
+    };
+    let server_id = server.id.clone();
+    session.core.spawn(&exe, &config_path, &dir, &server_id, engine, listen_port, hooks(app))
+}
+
+async fn wait_for_launch(app: &AppHandle, rx: std::sync::mpsc::Receiver<()>) -> Result<UiState, String> {
+    let _ = tauri::async_runtime::spawn_blocking(move || {
+        let _ = rx.recv_timeout(Duration::from_secs(8));
+    })
+    .await;
+    {
+        let state = app.state::<AppState>();
+        let mut session = lock(&state.inner);
+        if session.core.status == "connecting" {
+            let lang = session.store.lang().to_string();
+            let engine = if session.core.engine.is_empty() { "ядро".to_string() } else { session.core.engine.clone() };
+            session.core.stop();
+            session.core.status = "error".into();
+            session.core.error = Some(text(
+                &lang,
+                &format!("{engine} не подтвердило запуск"),
+                &format!("{engine} did not finish starting"),
+            ));
+        }
+    }
+    emit_state(app);
+    let view = snapshot(app);
+    if view.connection.status == "error" {
+        return Err(view.connection.error.clone().unwrap_or_else(|| "error".into()));
+    }
+    Ok(view)
+}
+
+#[tauri::command]
+fn get_state(app: AppHandle) -> UiState {
+    snapshot(&app)
+}
+
+fn subscription_error(lang: &str, error: &str, refresh: bool) -> String {
+    if error == "device_limit" {
+        return text(
+            lang,
+            "Провайдер отклонил запрос: достигнут лимит устройств по подписке. Удалите лишнее устройство в личном кабинете/боте вашего VPN и обновите подписку",
+            "The provider rejected the request: this subscription has reached its device limit. Remove an extra device in your VPN account or bot, then refresh the subscription",
+        );
+    }
+    let prefix = if refresh {
+        text(lang, "Не удалось обновить подписку", "Could not refresh the subscription")
+    } else {
+        text(lang, "Не удалось загрузить подписку", "Could not download the subscription")
+    };
+    format!("{prefix}: {error}")
+}
+
+pub(crate) fn push_core_log(app: &AppHandle, line: impl Into<String>) {
+    let line = line.into();
+    {
+        let state = app.state::<AppState>();
+        lock(&state.inner).core.push_log(line.clone());
+    }
+    let _ = app.emit("core-log", line);
+}
+
+fn log_subscription(app: &AppHandle, line: String) {
+    push_core_log(app, line);
+}
+
+#[tauri::command]
+fn get_logs(state: State<'_, AppState>) -> Vec<String> {
+    lock(&state.inner).core.logs.iter().cloned().collect()
+}
+
+#[tauri::command]
+fn clear_logs(state: State<'_, AppState>) {
+    lock(&state.inner).core.clear_logs();
+}
+
+#[tauri::command]
+fn is_admin() -> bool {
+    elevate::is_admin()
+}
+
+#[tauri::command]
+pub async fn connect(app: AppHandle) -> Result<UiState, String> {
+    let rx = {
+        let state = app.state::<AppState>();
+        let mut session = lock(&state.inner);
+        match begin_connect(&mut session, &app) {
+            Ok(rx) => rx,
+            Err(error) => {
+                session.core.status = "error".into();
+                session.core.error = Some(error.clone());
+                drop(session);
+                emit_state(&app);
+                return Err(error);
+            }
+        }
+    };
+    emit_state(&app);
+    wait_for_launch(&app, rx).await
+}
+
+#[tauri::command]
+fn disconnect(app: AppHandle) -> Result<UiState, String> {
+    {
+        let state = app.state::<AppState>();
+        lock(&state.inner).core.stop();
+    }
+    emit_state(&app);
+    Ok(snapshot(&app))
+}
+
+#[tauri::command]
+async fn set_mode(app: AppHandle, mode: String) -> Result<UiState, String> {
+    let previous = {
+        let state = app.state::<AppState>();
+        let mut session = lock(&state.inner);
+        let lang = session.store.lang().to_string();
+        if mode != "system" && mode != "tun" {
+            return Err(text(&lang, "Неизвестный режим", "Unknown mode"));
+        }
+        if mode == "tun" && !elevate::is_admin() {
+            return Err("need_admin".into());
+        }
+        let previous = session.store.db.settings.mode.clone();
+        let running = session.core.status == "connected" || session.core.status == "connecting";
+        session.store.set_mode(&mode);
+        session.store.save()?;
+        (previous, running)
+    };
+    emit_state(&app);
+    if previous.1 {
+        match connect(app.clone()).await {
+            Ok(view) => Ok(view),
+            Err(error) => {
+                let state = app.state::<AppState>();
+                let mut session = lock(&state.inner);
+                session.store.set_mode(&previous.0);
+                let _ = session.store.save();
+                drop(session);
+                emit_state(&app);
+                Err(error)
+            }
+        }
+    } else {
+        Ok(snapshot(&app))
+    }
+}
+
+#[tauri::command]
+async fn select_server(app: AppHandle, id: String) -> Result<UiState, String> {
+    let running = {
+        let state = app.state::<AppState>();
+        let mut session = lock(&state.inner);
+        session.store.select(&id)?;
+        session.core.status == "connected" || session.core.status == "connecting"
+    };
+    if running {
+        connect(app).await
+    } else {
+        emit_state(&app);
+        Ok(snapshot(&app))
+    }
+}
+
+#[tauri::command]
+fn delete_server(app: AppHandle, id: String) -> Result<UiState, String> {
+    let state = app.state::<AppState>();
+    let mut session = lock(&state.inner);
+    let was_selected = session.store.delete_server(&id)?;
+    if was_selected && (session.core.status == "connected" || session.core.status == "connecting") {
+        session.core.stop();
+    }
+    drop(session);
+    emit_state(&app);
+    Ok(snapshot(&app))
+}
+
+#[tauri::command]
+fn delete_subscription(app: AppHandle, id: String) -> Result<UiState, String> {
+    let state = app.state::<AppState>();
+    let mut session = lock(&state.inner);
+    let removed_selected = session.store.delete_subscription(&id)?;
+    if removed_selected && (session.core.status == "connected" || session.core.status == "connecting") {
+        session.core.stop();
+    }
+    drop(session);
+    emit_state(&app);
+    Ok(snapshot(&app))
+}
+
+#[tauri::command]
+async fn import_text(app: AppHandle, text_value: String) -> Result<ImportResult, String> {
+    let trimmed = text_value.trim().to_string();
+    if trimmed.is_empty() {
+        let lang = current_lang(&app);
+        return Err(text(&lang, "Пустой буфер", "Nothing to import"));
+    }
+    let result = if is_subscription_url(&trimmed) {
+        let fetched = download_subscription(&app, &trimmed, false).await?;
+        let state = app.state::<AppState>();
+        let mut session = lock(&state.inner);
+        session.store.import_subscription(&trimmed, &fetched, false)?
+    } else {
+        let mut links = parser::extract_links(&trimmed);
+        if links.is_empty() {
+            links = trimmed
+                .lines()
+                .map(str::trim)
+                .filter(|line| !line.is_empty())
+                .map(str::to_string)
+                .collect();
+        }
+        let state = app.state::<AppState>();
+        let mut session = lock(&state.inner);
+        session.store.import_manual(&links)?
+    };
+    emit_state(&app);
+    Ok(result)
+}
+
+#[tauri::command]
+async fn import_clipboard(app: AppHandle) -> Result<ImportResult, String> {
+    let lang = current_lang(&app);
+    let text_value = tauri::async_runtime::spawn_blocking(|| -> Result<String, String> {
+        let mut clipboard = arboard::Clipboard::new().map_err(|error| error.to_string())?;
+        clipboard.get_text().map_err(|error| error.to_string())
+    })
+    .await
+    .map_err(|error| error.to_string())?
+    .map_err(|_| text(&lang, "Буфер обмена пуст или недоступен", "Clipboard is empty or unavailable"))?;
+    import_text(app, text_value).await
+}
+
+#[tauri::command]
+async fn refresh_subscription(app: AppHandle, id: String) -> Result<ImportResult, String> {
+    let url = {
+        let state = app.state::<AppState>();
+        let session = lock(&state.inner);
+        let lang = session.store.lang().to_string();
+        session
+            .store
+            .db
+            .subscriptions
+            .iter()
+            .find(|sub| sub.id == id)
+            .map(|sub| sub.url.clone())
+            .ok_or_else(|| text(&lang, "Подписка не найдена", "Subscription not found"))?
+    };
+    let fetched = download_subscription(&app, &url, true).await?;
+    let state = app.state::<AppState>();
+    let mut session = lock(&state.inner);
+    let result = session.store.import_subscription(&url, &fetched, true)?;
+    drop(session);
+    emit_state(&app);
+    Ok(result)
+}
+
+#[derive(Clone, serde::Serialize)]
+#[serde(rename_all = "camelCase")]
+struct PingResult {
+    server_id: String,
+    ping_ms: i64,
+}
+
+#[tauri::command]
+async fn ping_all(app: AppHandle) -> Result<UiState, String> {
+    ping_all_servers(app).await
+}
+
+async fn ping_all_servers(app: AppHandle) -> Result<UiState, String> {
+    let targets = ping_targets(&app, None);
+    let semaphore = Arc::new(tokio::sync::Semaphore::new(8));
+    let mut jobs = Vec::with_capacity(targets.len());
+    for server in targets {
+        let app = app.clone();
+        let semaphore = Arc::clone(&semaphore);
+        jobs.push(tokio::spawn(async move {
+            let Ok(_permit) = semaphore.acquire().await else {
+                return;
+            };
+            let server_id = server.id.clone();
+            let ping_ms = measure_delay(&app, &server, None, None).await;
+            {
+                let state = app.state::<AppState>();
+                let mut session = lock(&state.inner);
+                session.store.apply_pings(&[(server_id.clone(), ping_ms)]);
+            }
+            let _ = app.emit("server-ping-updated", PingResult { server_id, ping_ms });
+        }));
+    }
+    for job in jobs {
+        let _ = job.await;
+    }
+    {
+        let state = app.state::<AppState>();
+        let session = lock(&state.inner);
+        session.store.save()?;
+    }
+    let _ = app.emit("ping-all-finished", ());
+    emit_state(&app);
+    Ok(snapshot(&app))
+}
+
+#[tauri::command]
+async fn ping_server(app: AppHandle, id: String, method: Option<String>, test_url: Option<String>) -> Result<UiState, String> {
+    let target = {
+        let state = app.state::<AppState>();
+        let session = lock(&state.inner);
+        session.store.db.servers.iter().find(|server| server.id == id).cloned()
+    };
+    let Some(server) = target else {
+        let lang = current_lang(&app);
+        return Err(text(&lang, "Сервер не найден", "Server not found"));
+    };
+    if server.info {
+        return Ok(snapshot(&app));
+    }
+    let ms = measure_delay(&app, &server, method, test_url).await;
+    {
+        let state = app.state::<AppState>();
+        let mut session = lock(&state.inner);
+        session.store.apply_pings(&[(server.id, ms)]);
+        session.store.save()?;
+    }
+    emit_state(&app);
+    Ok(snapshot(&app))
+}
+
+fn ping_targets(app: &AppHandle, only: Option<&str>) -> Vec<crate::models::ServerNode> {
+    let state = app.state::<AppState>();
+    let session = lock(&state.inner);
+    session
+        .store
+        .db
+        .servers
+        .iter()
+        .filter(|server| !server.info && only.is_none_or(|id| server.id == id))
+        .cloned()
+        .collect()
+}
+
+async fn measure_delay(app: &AppHandle, server: &crate::models::ServerNode, method: Option<String>, test_url: Option<String>) -> i64 {
+    let (method, url, port, active, core) = {
+        let state = app.state::<AppState>();
+        let session = lock(&state.inner);
+        let settings = &session.store.db.settings;
+        let method = method.unwrap_or_else(|| settings.ping_method.clone());
+        let url = test_url.unwrap_or_else(|| settings.ping_url.clone());
+        let active = session.core.status == "connected" && session.core.server_id.as_deref() == Some(server.id.as_str());
+        (method, url, crate::models::mixed_port(settings), active, crate::core::locate_core(app))
+    };
+    crate::ping::measure(&method, server, &url, active, port, core)
+        .await
+        .map(|value| value as i64)
+        .unwrap_or(-1)
+}
+
+#[tauri::command]
+async fn update_settings(app: AppHandle, patch: SettingsPatch) -> Result<UiState, String> {
+    let autostart = patch.autostart;
+    let plan = {
+        let state = app.state::<AppState>();
+        let mut session = lock(&state.inner);
+        let previous = session.store.route_backup();
+        let running = session.core.status == "connected" || session.core.status == "connecting";
+        let effect = session.store.apply_settings_patch(patch);
+        session.store.save()?;
+        (effect, running, previous)
+    };
+    if let Some(enabled) = autostart {
+        if let Err(error) = apply_autostart(&app, enabled) {
+            {
+                let state = app.state::<AppState>();
+                let mut session = lock(&state.inner);
+                session.store.db.settings.autostart = !enabled;
+                let _ = session.store.save();
+            }
+            emit_state(&app);
+            return Err(error);
+        }
+    }
+    if plan.0.language_changed {
+        crate::refresh_tray(&app);
+    }
+    emit_state(&app);
+    crate::overlay::sync(&app);
+    if plan.0.route_changed && plan.1 {
+        match connect(app.clone()).await {
+            Ok(view) => Ok(view),
+            Err(error) => {
+                let state = app.state::<AppState>();
+                let mut session = lock(&state.inner);
+                session.store.restore_route(plan.2);
+                let _ = session.store.save();
+                drop(session);
+                emit_state(&app);
+                Err(error)
+            }
+        }
+    } else {
+        Ok(snapshot(&app))
+    }
+}
+
+#[derive(serde::Serialize)]
+#[serde(rename_all = "camelCase")]
+struct ExitInfo {
+    ip: String,
+    country: String,
+    code: String,
+}
+
+#[tauri::command]
+async fn exit_info(app: AppHandle) -> Result<Option<ExitInfo>, String> {
+    let (connected, port) = {
+        let state = app.state::<AppState>();
+        let session = lock(&state.inner);
+        (
+            session.core.status == "connected",
+            crate::models::mixed_port(&session.store.db.settings),
+        )
+    };
+    if !connected {
+        return Ok(None);
+    }
+    let proxy = reqwest::Proxy::all(format!("http://127.0.0.1:{port}")).map_err(|error| error.to_string())?;
+    let client = reqwest::Client::builder()
+        .proxy(proxy)
+        .timeout(Duration::from_secs(6))
+        .build()
+        .map_err(|error| error.to_string())?;
+    let body: serde_json::Value = client
+        .get("https://ipwho.is/")
+        .send()
+        .await
+        .map_err(|error| error.to_string())?
+        .json()
+        .await
+        .map_err(|error| error.to_string())?;
+    if body.get("success") == Some(&serde_json::Value::Bool(false)) {
+        return Err(body["message"].as_str().unwrap_or("lookup failed").to_string());
+    }
+    Ok(Some(ExitInfo {
+        ip: body["ip"].as_str().unwrap_or("").to_string(),
+        country: body["country"].as_str().unwrap_or("").to_string(),
+        code: body["country_code"].as_str().unwrap_or("").to_string(),
+    }))
+}
+
+#[tauri::command]
+fn relaunch_admin(app: AppHandle) -> Result<(), String> {
+    let lang = current_lang(&app);
+    elevate::restart_as_admin(&lang, || {
+        let state = app.state::<AppState>();
+        lock(&state.inner).core.stop();
+    })
+}
+
+pub fn apply_autostart(app: &AppHandle, enabled: bool) -> Result<(), String> {
+    purge_autostart_duplicates();
+    #[cfg(windows)]
+    {
+        let lang = current_lang(app);
+        if enabled {
+            let exe = std::env::current_exe().map_err(|error| error.to_string())?;
+            register_logon_task(&exe, &lang)?;
+        } else {
+            remove_logon_task(&lang)?;
+        }
+        Ok(())
+    }
+    #[cfg(not(windows))]
+    {
+        let _ = (app, enabled);
+        Ok(())
+    }
+}
+
+pub fn sync_autostart(app: &AppHandle) {
+    purge_autostart_duplicates();
+    #[cfg(windows)]
+    {
+        let wanted = {
+            let state = app.state::<AppState>();
+            let session = lock(&state.inner);
+            session.store.db.settings.autostart
+        };
+        if elevate::is_admin() {
+            let present = autostart_task_exists();
+            if wanted && !present {
+                if let Ok(exe) = std::env::current_exe() {
+                    let _ = run_schtasks(&create_task_args(&exe));
+                }
+            } else if !wanted && present {
+                let _ = run_schtasks(&delete_task_args());
+            }
+        }
+        let present = autostart_task_exists();
+        let state = app.state::<AppState>();
+        let mut session = lock(&state.inner);
+        if session.store.db.settings.autostart != present {
+            session.store.db.settings.autostart = present;
+            let _ = session.store.save();
+        }
+    }
+    #[cfg(not(windows))]
+    {
+        let _ = app;
+    }
+}
+
+#[cfg(windows)]
+const TASK_NAME: &str = "FluxTunAutostart";
+
+#[cfg(windows)]
+fn register_logon_task(exe: &std::path::Path, lang: &str) -> Result<(), String> {
+    if elevate::is_admin() {
+        run_schtasks(&create_task_args(exe)).map_err(|_| task_error(lang))?;
+    } else {
+        let code = elevate::run_elevated("schtasks.exe", &create_task_params(exe)).map_err(|_| {
+            crate::models::text(lang, "Создание задачи автозапуска отменено", "Autostart task was cancelled")
+        })?;
+        if code != 0 {
+            return Err(task_error(lang));
+        }
+    }
+    if autostart_task_exists() {
+        Ok(())
+    } else {
+        Err(task_error(lang))
+    }
+}
+
+#[cfg(windows)]
+fn remove_logon_task(lang: &str) -> Result<(), String> {
+    if !autostart_task_exists() {
+        return Ok(());
+    }
+    if elevate::is_admin() {
+        let _ = run_schtasks(&delete_task_args());
+    } else {
+        let code = elevate::run_elevated("schtasks.exe", &format!("/Delete /TN \"{TASK_NAME}\" /F")).map_err(|_| {
+            crate::models::text(lang, "Удаление задачи автозапуска отменено", "Removing the autostart task was cancelled")
+        })?;
+        if code != 0 && autostart_task_exists() {
+            return Err(task_error(lang));
+        }
+    }
+    if autostart_task_exists() {
+        Err(task_error(lang))
+    } else {
+        Ok(())
+    }
+}
+
+#[cfg(windows)]
+fn task_error(lang: &str) -> String {
+    crate::models::text(lang, "Не удалось обновить задачу автозапуска", "Could not update the autostart task")
+}
+
+#[cfg(windows)]
+fn create_task_args(exe: &std::path::Path) -> Vec<String> {
+    vec![
+        "/Create".into(),
+        "/TN".into(),
+        TASK_NAME.into(),
+        "/TR".into(),
+        format!("\"{}\" --minimized", exe.display()),
+        "/SC".into(),
+        "ONLOGON".into(),
+        "/RL".into(),
+        "HIGHEST".into(),
+        "/F".into(),
+    ]
+}
+
+#[cfg(windows)]
+fn create_task_params(exe: &std::path::Path) -> String {
+    format!(
+        "/Create /TN \"{TASK_NAME}\" /TR \"\\\"{}\\\" --minimized\" /SC ONLOGON /RL HIGHEST /F",
+        exe.display()
+    )
+}
+
+#[cfg(windows)]
+fn delete_task_args() -> Vec<String> {
+    vec!["/Delete".into(), "/TN".into(), TASK_NAME.into(), "/F".into()]
+}
+
+#[cfg(windows)]
+fn run_schtasks(args: &[String]) -> Result<(), String> {
+    use std::os::windows::process::CommandExt;
+    use std::process::Stdio;
+    let status = std::process::Command::new("schtasks")
+        .args(args)
+        .creation_flags(0x08000000)
+        .stdin(Stdio::null())
+        .stdout(Stdio::null())
+        .stderr(Stdio::null())
+        .status()
+        .map_err(|error| error.to_string())?;
+    if status.success() {
+        Ok(())
+    } else {
+        Err(format!("schtasks {}", status.code().unwrap_or(1)))
+    }
+}
+
+#[cfg(windows)]
+fn autostart_task_exists() -> bool {
+    use std::os::windows::process::CommandExt;
+    use std::process::Stdio;
+    std::process::Command::new("schtasks")
+        .args(["/Query", "/TN", TASK_NAME])
+        .creation_flags(0x08000000)
+        .stdin(Stdio::null())
+        .stdout(Stdio::null())
+        .stderr(Stdio::null())
+        .status()
+        .map(|status| status.success())
+        .unwrap_or(false)
+}
+
+const RUN_KEY: &str = r"Software\Microsoft\Windows\CurrentVersion\Run";
+const RUN_VALUE: &str = "FluxTun";
+
+fn purge_autostart_duplicates() {
+    #[cfg(windows)]
+    {
+        use std::path::PathBuf;
+        use winreg::enums::{HKEY_CURRENT_USER, HKEY_LOCAL_MACHINE, KEY_SET_VALUE};
+        use winreg::RegKey;
+        const STALE: &[&str] = &[
+            RUN_VALUE,
+            "NetPulse",
+            "netpulse",
+            "FluxTun.exe",
+            "fluxtun.exe",
+            "NetPulse.exe",
+            "netpulse.exe",
+        ];
+        for hive in [HKEY_CURRENT_USER, HKEY_LOCAL_MACHINE] {
+            let root = RegKey::predef(hive);
+            let Ok(key) = root.open_subkey_with_flags(RUN_KEY, KEY_SET_VALUE) else {
+                continue;
+            };
+            for name in STALE {
+                let _ = key.delete_value(name);
+            }
+        }
+        if let Some(appdata) = std::env::var_os("APPDATA") {
+            let startup = PathBuf::from(appdata).join(r"Microsoft\Windows\Start Menu\Programs\Startup");
+            for name in ["FluxTun.lnk", "NetPulse.lnk", "FluxTun.exe.lnk", "fluxtun.exe.lnk", "NetPulse.exe.lnk", "netpulse.exe.lnk"] {
+                let _ = std::fs::remove_file(startup.join(name));
+            }
+        }
+    }
+}
+
+pub fn prepare_auto_connect(app: &AppHandle) -> bool {
+    let state = app.state::<AppState>();
+    let mut session = lock(&state.inner);
+    if !session.store.db.settings.auto_connect {
+        return false;
+    }
+    let Some(fallback) = session.store.db.servers.iter().find(|server| !server.info).map(|server| server.id.clone()) else {
+        return false;
+    };
+    if session.store.selected().is_none() {
+        session.store.db.settings.selected_server_id = Some(fallback);
+        let _ = session.store.save();
+    }
+    true
+}
+
+pub fn spawn_subscription_refresh(app: AppHandle) {
+    tauri::async_runtime::spawn(async move {
+        tokio::time::sleep(std::time::Duration::from_secs(3)).await;
+        let mut next_due: std::collections::HashMap<String, u64> = std::collections::HashMap::new();
+        loop {
+            if subscription_auto_update_enabled(&app) {
+                let now = unix_secs();
+                for item in subscription_refresh_targets(&app) {
+                    if next_due.get(&item.id).copied().unwrap_or(0) > now {
+                        continue;
+                    }
+                    match refresh_subscription_quiet(&app, &item.url).await {
+                        Ok(notice) => {
+                            let hours = subscription_interval_hours(&app, &item.id);
+                            next_due.insert(item.id, now.saturating_add(hours.saturating_mul(3600)));
+                            if let Some(text) = notice {
+                                let _ = app.emit("subscription-notice", text);
+                            }
+                        }
+                        Err(_) => {
+                            next_due.insert(item.id, now.saturating_add(30 * 60));
+                        }
+                    }
+                }
+            }
+            tokio::time::sleep(std::time::Duration::from_secs(60)).await;
+        }
+    });
+}
+
+struct RefreshTarget {
+    id: String,
+    url: String,
+}
+
+fn subscription_auto_update_enabled(app: &AppHandle) -> bool {
+    let state = app.state::<AppState>();
+    let session = lock(&state.inner);
+    session.store.db.settings.subscription_auto_update
+}
+
+fn subscription_refresh_targets(app: &AppHandle) -> Vec<RefreshTarget> {
+    let state = app.state::<AppState>();
+    let session = lock(&state.inner);
+    session
+        .store
+        .db
+        .subscriptions
+        .iter()
+        .filter(|sub| !sub.url.trim().is_empty())
+        .map(|sub| RefreshTarget { id: sub.id.clone(), url: sub.url.clone() })
+        .collect()
+}
+
+fn subscription_interval_hours(app: &AppHandle, id: &str) -> u64 {
+    let state = app.state::<AppState>();
+    let session = lock(&state.inner);
+    session
+        .store
+        .db
+        .subscriptions
+        .iter()
+        .find(|sub| sub.id == id)
+        .map(|sub| if sub.update_interval_hours == 0 { 6 } else { sub.update_interval_hours })
+        .unwrap_or(6)
+}
+
+fn unix_secs() -> u64 {
+    std::time::SystemTime::now().duration_since(std::time::UNIX_EPOCH).map(|value| value.as_secs()).unwrap_or(0)
+}
+
+async fn refresh_subscription_quiet(app: &AppHandle, url: &str) -> Result<Option<String>, String> {
+    let previous = {
+        let state = app.state::<AppState>();
+        let session = lock(&state.inner);
+        session
+            .store
+            .db
+            .subscriptions
+            .iter()
+            .find(|sub| sub.url == url)
+            .map(|sub| (sub.announce.clone(), sub.notices.clone()))
+            .unwrap_or_default()
+    };
+    let fetched = download_subscription(app, url, true).await?;
+    let state = app.state::<AppState>();
+    let mut session = lock(&state.inner);
+    session.store.import_subscription(url, &fetched, true)?;
+    let notice = session.store.db.subscriptions.iter().find(|sub| sub.url == url).and_then(|sub| {
+        fresh_provider_text(&previous.0, &previous.1, &sub.announce, &sub.notices)
+    });
+    drop(session);
+    emit_state(app);
+    Ok(notice)
+}
+
+fn fresh_provider_text(previous_announce: &str, previous_notices: &[String], announce: &str, notices: &[String]) -> Option<String> {
+    let mut lines = Vec::new();
+    let announce = announce.trim();
+    if !announce.is_empty() && announce != previous_announce.trim() {
+        lines.push(announce.to_string());
+    }
+    for notice in notices {
+        let notice = notice.trim();
+        if notice.is_empty() || notice == announce || previous_notices.iter().any(|item| item.trim() == notice) {
+            continue;
+        }
+        lines.push(notice.to_string());
+    }
+    if lines.is_empty() { None } else { Some(lines.join("\n")) }
+}
+
+async fn download_subscription(app: &AppHandle, url: &str, refresh: bool) -> Result<crate::subscription::FetchedSubscription, String> {
+    let lang = current_lang(app);
+    let (mode, custom) = subscription_request(app);
+    let log = |line: String| log_subscription(app, line);
+    let fetched = if refresh {
+        fetch_subscription_for_refresh(url, &mode, &custom, &log).await
+    } else {
+        fetch_subscription(url, &mode, &custom, &log).await
+    };
+    fetched.map_err(|error| subscription_error(&lang, &error, refresh))
+}
+
+fn subscription_request(app: &AppHandle) -> (String, String) {
+    let state = app.state::<AppState>();
+    let session = lock(&state.inner);
+    (
+        session.store.db.settings.subscription_user_agent.clone(),
+        session.store.db.settings.subscription_user_agent_custom.clone(),
+    )
+}
+
+#[tauri::command]
+fn open_external(url: String) -> Result<(), String> {
+    let url = url.trim();
+    let body = url
+        .strip_prefix("https://")
+        .or_else(|| url.strip_prefix("http://"))
+        .or_else(|| url.strip_prefix("tg://"));
+    let Some(body) = body else {
+        return Err("unsupported url".into());
+    };
+    if body.is_empty() || url.chars().any(|ch| ch.is_whitespace() || matches!(ch, '"' | '\'' | '&' | '|' | '<' | '>' | '^')) {
+        return Err("unsupported url".into());
+    }
+    #[cfg(windows)]
+    {
+        use std::os::windows::process::CommandExt;
+        std::process::Command::new("cmd")
+            .args(["/C", "start", "", url])
+            .creation_flags(0x08000000)
+            .spawn()
+            .map_err(|error| error.to_string())?;
+    }
+    #[cfg(not(windows))]
+    {
+        std::process::Command::new("xdg-open").arg(url).spawn().map_err(|error| error.to_string())?;
+    }
+    Ok(())
+}
+
+pub fn bind(builder: tauri::Builder<tauri::Wry>) -> tauri::Builder<tauri::Wry> {
+    builder.invoke_handler(tauri::generate_handler![
+        get_state,
+        get_logs,
+        clear_logs,
+        is_admin,
+        connect,
+        disconnect,
+        set_mode,
+        select_server,
+        delete_server,
+        delete_subscription,
+        import_text,
+        import_clipboard,
+        refresh_subscription,
+        ping_all,
+        ping_server,
+        update_settings,
+        exit_info,
+        relaunch_admin,
+        open_external,
+        set_overlay_visible,
+        set_hotkey_recording,
+        validate_app_executable,
+        list_running_executables,
+        browse_app_executable,
+    ])
+}
+
+#[tauri::command]
+fn validate_app_executable(input: String) -> Result<String, String> {
+    crate::apps::validate_app_executable(&input)
+}
+
+#[tauri::command]
+fn list_running_executables() -> Vec<String> {
+    crate::apps::list_running_executables()
+}
+
+#[tauri::command]
+fn browse_app_executable(window: tauri::WebviewWindow) -> Result<String, String> {
+    let owner = window.hwnd().map(|hwnd| hwnd.0).unwrap_or(std::ptr::null_mut());
+    crate::apps::browse_app_executable(owner)
+}
+
+#[tauri::command]
+fn set_hotkey_recording(recording: bool) {
+    crate::overlay::set_recording(recording);
+}
+
+#[tauri::command]
+pub(crate) fn set_overlay_visible(app: AppHandle, visible: bool) -> Result<(), String> {
+    {
+        let state = app.state::<AppState>();
+        let mut session = lock(&state.inner);
+        session.store.db.settings.overlay_enabled = visible;
+        session.store.save()?;
+    }
+    if let Some(win) = app.get_webview_window("overlay") {
+        if visible {
+            crate::overlay::place_top_right(&win);
+            let _ = win.show();
+        } else {
+            let _ = win.hide();
+            crate::overlay::force_os_hide(&win);
+        }
+    }
+    let _ = app.emit("overlay-visibility-changed", visible);
+    emit_state(&app);
+    crate::tray::refresh(&app);
+    Ok(())
+}

@@ -1,0 +1,392 @@
+import { AnimatePresence, motion } from "framer-motion";
+import { ChevronDown } from "lucide-react";
+import { useCallback, useEffect, useState } from "react";
+import { CountryFlag } from "./CountryFlag";
+import { ActivityIcon, RefreshCwIcon } from "./Icons";
+import { ProviderCard, ProviderLinks, SubscriptionSummary } from "./ProviderCard";
+import { useServerMenu } from "./ServerMenu";
+import { api } from "../lib/api";
+import { displayName, formatPing, pingTone } from "../lib/format";
+import { t } from "../lib/i18n";
+import { useApp } from "../store/useApp";
+import type { Language, ServerView, Subscription } from "../types";
+
+const COLLAPSED_STORAGE_KEY = "fluxtun.subscriptions.collapsed";
+
+function readCollapsedIds(): Set<string> {
+  try {
+    const raw = localStorage.getItem(COLLAPSED_STORAGE_KEY);
+    if (!raw) return new Set();
+    const parsed = JSON.parse(raw) as unknown;
+    if (!Array.isArray(parsed)) return new Set();
+    return new Set(parsed.filter((id): id is string => typeof id === "string" && id.length > 0));
+  } catch {
+    return new Set();
+  }
+}
+
+function writeCollapsedIds(ids: Set<string>) {
+  localStorage.setItem(COLLAPSED_STORAGE_KEY, JSON.stringify([...ids]));
+}
+
+export function ServerList() {
+  const state = useApp((store) => store.state);
+  const pinging = useApp((store) => store.pinging);
+  const selectServer = useApp((store) => store.selectServer);
+  const removeServer = useApp((store) => store.removeServer);
+  const removeSubscription = useApp((store) => store.removeSubscription);
+  const refreshSubscription = useApp((store) => store.refreshSubscription);
+  const pingAll = useApp((store) => store.pingAll);
+  const pingOne = useApp((store) => store.pingOne);
+  const pushToast = useApp((store) => store.pushToast);
+  const lang = state.settings.language;
+  const tab = useApp((store) => store.tab);
+  const [query, setQuery] = useState("");
+  const [syncing, setSyncing] = useState(false);
+  const [confirmDeleteId, setConfirmDeleteId] = useState<string | null>(null);
+  const [collapsedSubs, setCollapsedSubs] = useState(() => readCollapsedIds());
+  const toggleSubscriptionCollapsed = useCallback((id: string) => {
+    setCollapsedSubs((prev) => {
+      const next = new Set(prev);
+      if (next.has(id)) next.delete(id);
+      else next.add(id);
+      writeCollapsedIds(next);
+      return next;
+    });
+  }, []);
+  useEffect(() => {
+    setConfirmDeleteId(null);
+  }, [tab]);
+  useEffect(() => {
+    if (!confirmDeleteId) return;
+    const timer = window.setTimeout(() => setConfirmDeleteId(null), 3000);
+    return () => window.clearTimeout(timer);
+  }, [confirmDeleteId]);
+  const menu = useServerMenu();
+  const needle = query.trim().toLowerCase();
+  const matches = (server: ServerView) =>
+    !needle || `${server.name} ${server.label} ${server.server}`.toLowerCase().includes(needle);
+  const playable = state.servers.filter((server) => !server.info && !server.isDivider);
+  const manual = playable.filter((server) => !server.subscriptionId && matches(server));
+  async function refreshAll() {
+    if (syncing) return;
+    if (state.subscriptions.length === 0) {
+      pushToast(t(lang, "noSubscriptions"));
+      return;
+    }
+    setSyncing(true);
+    try {
+      for (const sub of state.subscriptions) {
+        await api.refreshSubscription(sub.id);
+      }
+      pushToast(t(lang, "refreshedAll"));
+    } catch (error) {
+      pushToast(String(error));
+    } finally {
+      setSyncing(false);
+    }
+  }
+
+  const groups = state.subscriptions
+    .map((sub) => {
+      const ordered = state.servers.filter((server) => server.subscriptionId === sub.id && (server.isDivider || !server.info));
+      return { sub, servers: visibleRows(ordered, matches, needle) };
+    })
+    .filter((group) => group.servers.length > 0 || !needle);
+
+  return (
+    <>
+      {menu.layer}
+      <div className="flex items-center gap-2 px-4 pb-2">
+        <input className="search flex-1" value={query} placeholder={t(lang, "search")} onChange={(event) => setQuery(event.target.value)} />
+        <span className="icon-tip">
+          <button type="button" className="sq-btn" disabled={pinging} aria-label={t(lang, "pingAllTip")} onClick={() => void pingAll()}>
+            <ActivityIcon className={pinging ? "icon-busy" : ""} width={18} height={18} />
+          </button>
+          <span className="bubble" role="tooltip">{t(lang, "pingAllTip")}</span>
+        </span>
+        <span className="icon-tip">
+          <button type="button" className="sq-btn" disabled={syncing} aria-label={t(lang, "refreshAllTip")} onClick={() => void refreshAll()}>
+            <RefreshCwIcon className={syncing ? "icon-spin" : ""} width={18} height={18} />
+          </button>
+          <span className="bubble" role="tooltip">{t(lang, "refreshAllTip")}</span>
+        </span>
+      </div>
+      <div className="list">
+        {manual.length === 0 && groups.every((group) => group.servers.length === 0) ? (
+          <p className="px-2 text-sm" style={{ color: "var(--muted)" }}>{t(lang, "emptyServers")}</p>
+        ) : null}
+        {manual.length > 0 ? (
+          <Group title={t(lang, "manual")} servers={manual} selectedId={state.settings.selectedServerId} confirmDeleteId={confirmDeleteId} setConfirmDeleteId={setConfirmDeleteId} onSelect={selectServer} onDelete={(id) => void removeServer(id)} onPing={(id) => void pingOne(id)} onMenu={menu.open} pingLabel={t(lang, "ping")} deleteLabel={t(lang, "delete")} confirmLabel={t(lang, "confirmDelete")} />
+        ) : null}
+        {groups.map((group) => (
+          <Group
+            key={group.sub.id}
+            title={group.sub.name}
+            meta={group.sub.updatedAt}
+            servers={group.servers}
+            selectedId={state.settings.selectedServerId}
+            confirmDeleteId={confirmDeleteId}
+            setConfirmDeleteId={setConfirmDeleteId}
+            onSelect={selectServer}
+            onDelete={(id) => void removeServer(id)}
+            onPing={(id) => void pingOne(id)}
+            onMenu={menu.open}
+            onRefresh={() => void refreshSubscription(group.sub.id)}
+            onDeleteGroup={() => void removeSubscription(group.sub.id)}
+            pingLabel={t(lang, "ping")}
+            deleteLabel={t(lang, "delete")}
+            confirmLabel={t(lang, "confirmDelete")}
+            refreshLabel={t(lang, "refresh")}
+            subscription={group.sub}
+            lang={lang}
+            collapsed={collapsedSubs.has(group.sub.id)}
+            onToggleCollapse={() => toggleSubscriptionCollapsed(group.sub.id)}
+          />
+        ))}
+      </div>
+    </>
+  );
+}
+
+function Group({
+  title,
+  meta,
+  servers,
+  selectedId,
+  confirmDeleteId,
+  setConfirmDeleteId,
+  onSelect,
+  onDelete,
+  onPing,
+  onMenu,
+  onRefresh,
+  onDeleteGroup,
+  pingLabel,
+  deleteLabel,
+  confirmLabel,
+  refreshLabel,
+  subscription,
+  lang,
+  collapsed,
+  onToggleCollapse,
+}: {
+  title: string;
+  meta?: string;
+  servers: ServerView[];
+  selectedId: string | null;
+  confirmDeleteId: string | null;
+  setConfirmDeleteId: (id: string | null) => void;
+  onSelect: (id: string) => void;
+  onDelete: (id: string) => void;
+  onPing: (id: string) => void;
+  onMenu: (server: ServerView, x: number, y: number) => void;
+  onRefresh?: () => void;
+  onDeleteGroup?: () => void;
+  pingLabel: string;
+  deleteLabel: string;
+  confirmLabel: string;
+  refreshLabel?: string;
+  subscription?: Subscription;
+  lang?: Language;
+  collapsed?: boolean;
+  onToggleCollapse?: () => void;
+}) {
+  const accordion = Boolean(subscription && onToggleCollapse);
+  const isCollapsed = accordion && Boolean(collapsed);
+  return (
+    <section>
+      <div className="group-title">
+        {accordion ? (
+          <button
+            type="button"
+            className="group-title-toggle"
+            aria-expanded={!isCollapsed}
+            onClick={onToggleCollapse}
+          >
+            <ChevronDown className={`group-chevron${isCollapsed ? " group-chevron-collapsed" : ""}`} aria-hidden />
+            <span className="min-w-0 truncate">{title}{meta ? ` · ${meta}` : ""}</span>
+            <span className="sub-count-badge">{servers.filter((server) => !server.isDivider).length}</span>
+          </button>
+        ) : (
+          <span className="truncate">{title}{meta ? ` · ${meta}` : ""}</span>
+        )}
+        <span className="group-actions">
+          {subscription && lang ? <ProviderLinks sub={subscription} lang={lang} /> : null}
+          {onRefresh ? (
+            <button
+              type="button"
+              className="icon-btn"
+              onClick={(event) => {
+                event.stopPropagation();
+                onRefresh();
+              }}
+            >
+              {refreshLabel}
+            </button>
+          ) : null}
+          {onDeleteGroup ? (
+            <button
+              type="button"
+              className="icon-btn danger"
+              onMouseLeave={() => {
+                if (confirmDeleteId === `group:${subscription?.id ?? title}`) setConfirmDeleteId(null);
+              }}
+              onClick={(event) => {
+                event.stopPropagation();
+                const key = `group:${subscription?.id ?? title}`;
+                if (confirmDeleteId === key) {
+                  setConfirmDeleteId(null);
+                  onDeleteGroup();
+                } else {
+                  setConfirmDeleteId(key);
+                }
+              }}
+            >
+              {confirmDeleteId === `group:${subscription?.id ?? title}` ? confirmLabel : deleteLabel}
+            </button>
+          ) : null}
+        </span>
+      </div>
+      {subscription && lang ? <SubscriptionSummary sub={subscription} lang={lang} /> : null}
+      {subscription && lang ? <ProviderCard sub={subscription} lang={lang} /> : null}
+      {accordion ? (
+        <AnimatePresence initial={false}>
+          {!isCollapsed ? (
+            <motion.div
+              key={subscription!.id}
+              className="sub-servers-motion"
+              initial={{ height: 0, opacity: 0 }}
+              animate={{ height: "auto", opacity: 1 }}
+              exit={{ height: 0, opacity: 0 }}
+              transition={{ duration: 0.22, ease: "easeOut" }}
+            >
+              <div className="flex flex-col gap-2">
+                {servers.map((server) => (
+                  server.isDivider ? (
+                    <SectionDivider key={server.id} title={displayName(server.name)} />
+                  ) : (
+                    <ServerRow
+                      key={server.id}
+                      server={server}
+                      selected={server.id === selectedId}
+                      confirm={confirmDeleteId === server.id}
+                      onSelect={() => onSelect(server.id)}
+                      onPing={() => onPing(server.id)}
+                      onMenu={(x, y) => onMenu(server, x, y)}
+                      onDelete={undefined}
+                      pingLabel={pingLabel}
+                      deleteLabel={confirmDeleteId === server.id ? confirmLabel : deleteLabel}
+                    />
+                  )
+                ))}
+              </div>
+            </motion.div>
+          ) : null}
+        </AnimatePresence>
+      ) : (
+        <div className="flex flex-col gap-2">
+          {servers.map((server) => (
+            <ServerRow
+              key={server.id}
+              server={server}
+              selected={server.id === selectedId}
+              confirm={confirmDeleteId === server.id}
+              onSelect={() => onSelect(server.id)}
+              onPing={() => onPing(server.id)}
+              onMenu={(x, y) => onMenu(server, x, y)}
+              onDelete={server.subscriptionId ? undefined : () => {
+                if (confirmDeleteId === server.id) {
+                  setConfirmDeleteId(null);
+                  onDelete(server.id);
+                } else {
+                  setConfirmDeleteId(server.id);
+                }
+              }}
+              pingLabel={pingLabel}
+              deleteLabel={confirmDeleteId === server.id ? confirmLabel : deleteLabel}
+            />
+          ))}
+        </div>
+      )}
+    </section>
+  );
+}
+
+function visibleRows(servers: ServerView[], matches: (server: ServerView) => boolean, needle: string): ServerView[] {
+  if (!needle) return servers;
+  const visible: ServerView[] = [];
+  for (let index = 0; index < servers.length; index += 1) {
+    const server = servers[index];
+    if (server.isDivider) {
+      const follows = servers.slice(index + 1).findIndex((item) => item.isDivider);
+      const section = servers.slice(index + 1, follows === -1 ? servers.length : index + 1 + follows);
+      if (matches(server) || section.some((item) => !item.isDivider && matches(item))) visible.push(server);
+      continue;
+    }
+    if (matches(server)) visible.push(server);
+  }
+  return visible;
+}
+
+function SectionDivider({ title }: { title: string }) {
+  return (
+    <div className="section-divider text-xs font-medium text-white/60 flex items-center gap-2 pt-3 pb-1 px-1">
+      <span className="h-px flex-1 bg-white/15" />
+      <span className="shrink-0">{title}</span>
+      <span className="h-px flex-1 bg-white/15" />
+    </div>
+  );
+}
+
+function ServerRow({
+  server,
+  selected,
+  onSelect,
+  onPing,
+  onMenu,
+  onDelete,
+  pingLabel,
+  deleteLabel,
+}: {
+  server: ServerView;
+  selected: boolean;
+  confirm: boolean;
+  onSelect: () => void;
+  onPing: () => void;
+  onMenu: (x: number, y: number) => void;
+  onDelete?: () => void;
+  pingLabel: string;
+  deleteLabel: string;
+}) {
+  return (
+    <div
+      className={selected ? "server-row selected" : "server-row"}
+      onContextMenu={(event) => {
+        event.preventDefault();
+        onMenu(event.clientX, event.clientY);
+      }}
+    >
+      <button className="flex min-w-0 flex-1 items-center gap-2 text-left" onClick={onSelect}>
+        <CountryFlag code={server.flag} />
+        <span className="min-w-0">
+          <span className="block truncate text-sm font-semibold">{displayName(server.name)}</span>
+          <span className="block truncate text-xs" style={{ color: "var(--muted)" }}>{server.label}</span>
+        </span>
+      </button>
+      <PingBadge server={server} onPing={onPing} pingLabel={pingLabel} />
+      {onDelete ? <button className="icon-btn danger" onClick={onDelete}>{deleteLabel}</button> : null}
+    </div>
+  );
+}
+
+function PingBadge({ server, onPing, pingLabel }: { server: ServerView; onPing: () => void; pingLabel: string }) {
+  const busy = useApp((store) => store.pingingIds.includes(server.id));
+  return (
+    <button className={`ping ${busy ? "none" : pingTone(server.pingMs)}`} onClick={onPing} title={pingLabel}>
+      {busy ? <i className="ping-spinner" /> : formatPing(server.pingMs)}
+    </button>
+  );
+}
+
+export type { Subscription };

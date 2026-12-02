@@ -1,0 +1,87 @@
+import { useEffect } from "react";
+import { AnimatePresence, motion } from "framer-motion";
+import { AdminDialog } from "./components/AdminDialog";
+import { SupportModal } from "./components/SupportModal";
+import { HomeView } from "./components/HomeView";
+import { LogsView } from "./components/LogsView";
+import { RoutingView } from "./components/RoutingView";
+import { ServersView } from "./components/ServersView";
+import { SettingsView } from "./components/SettingsView";
+import { Sidebar } from "./components/Sidebar";
+import { TitleBar } from "./components/TitleBar";
+import { Toasts } from "./components/Toasts";
+import { isTauri } from "./lib/tauri";
+import { useApp } from "./store/useApp";
+
+export function App() {
+  const ready = useApp((store) => store.ready);
+  const tab = useApp((store) => store.tab);
+  const theme = useApp((store) => store.state.settings.theme);
+  const accent = useApp((store) => store.state.settings.accent);
+  const language = useApp((store) => store.state.settings.language);
+
+  useEffect(() => {
+    document.body.classList.toggle("browser-preview", !isTauri());
+    let alive = true;
+    let unsub = () => {};
+    void useApp.getState().boot().then((done) => {
+      if (alive) unsub = done;
+      else done();
+    });
+    return () => {
+      alive = false;
+      unsub();
+    };
+  }, []);
+
+  useEffect(() => {
+    document.documentElement.lang = language;
+  }, [language]);
+
+  useEffect(() => {
+    const onKey = (event: KeyboardEvent) => {
+      if (!(event.ctrlKey || event.metaKey) || event.key.toLowerCase() !== "v") return;
+      const target = event.target as HTMLElement | null;
+      const tag = target?.tagName;
+      if (tag === "INPUT" || tag === "TEXTAREA" || target?.isContentEditable) return;
+      event.preventDefault();
+      void useApp.getState().importClipboard();
+    };
+    window.addEventListener("keydown", onKey);
+    return () => window.removeEventListener("keydown", onKey);
+  }, []);
+
+  return (
+    <div className="shell" data-theme={theme} data-accent={accent}>
+      <TitleBar />
+      {ready ? (
+        <div className="workspace">
+          <Sidebar />
+          <div className="stage">
+            <AnimatePresence mode="wait">
+              <motion.div
+                key={tab}
+                className="page"
+                initial={{ opacity: 0, y: 8 }}
+                animate={{ opacity: 1, y: 0 }}
+                exit={{ opacity: 0, y: -6 }}
+                transition={{ duration: 0.18 }}
+              >
+                {tab === "home" ? <HomeView /> : null}
+                {tab === "servers" ? <ServersView /> : null}
+                {tab === "routing" ? <RoutingView /> : null}
+                {tab === "logs" ? <LogsView /> : null}
+                {tab === "settings" ? <SettingsView /> : null}
+              </motion.div>
+            </AnimatePresence>
+          </div>
+        </div>
+      ) : (
+        <div className="boot"><div className="spinner" /></div>
+      )}
+      <AdminDialog />
+      <SupportModal />
+      <Toasts />
+    </div>
+  );
+}

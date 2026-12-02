@@ -1,0 +1,25 @@
+# FluxTun
+
+![Version](https://img.shields.io/badge/version-1.0.0-8b7cff)
+![Platform](https://img.shields.io/badge/platform-Windows-1a1f2e)
+[![Support](https://img.shields.io/badge/Support-☕-f59e0b)](https://boosty.to)
+
+FluxTun is a Windows desktop client for [sing-box](https://sing-box.sagernet.org/) and [Xray](https://github.com/XTLS/Xray-core). It supports system proxy and TUN, subscription imports, routing rules, and latency checks.
+
+FluxTun — клиент для Windows на базе sing-box и Xray: системный прокси и TUN, подписки, правила маршрутизации и проверка задержки.
+
+---
+
+## Support
+
+The app is free and has no ads. If you use it regularly, you can leave a tip:
+
+- [Boosty](https://boosty.to)
+- [CloudTips (SBP)](https://cloudtips.ru)
+
+## Поддержать разработку
+
+Приложение бесплатное и без рекламы. Если оно вам подходит, можно отправить чаевые:
+
+- [Boosty](https://boosty.to)
+- [CloudTips (СБП)](https://cloudtips.ru)

@@ -1,0 +1,49 @@
+{
+  "$schema": "https://schema.tauri.app/config/2",
+  "productName": "FluxTun Setup",
+  "version": "1.0.0",
+  "identifier": "com.fluxtun.setup",
+  "build": {
+    "frontendDist": "../dist",
+    "devUrl": "http://127.0.0.1:1421",
+    "beforeDevCommand": "npx --prefix ../.. vite --config ../vite.config.ts",
+    "beforeBuildCommand": "npx --prefix ../.. vite build --config ../vite.config.ts"
+  },
+  "app": {
+    "withGlobalTauri": false,
+    "windows": [
+      {
+        "label": "setup",
+        "title": "FluxTun Setup",
+        "width": 760,
+        "height": 480,
+        "minWidth": 760,
+        "maxWidth": 760,
+        "minHeight": 480,
+        "maxHeight": 480,
+        "resizable": false,
+        "fullscreen": false,
+        "decorations": false,
+        "transparent": true,
+        "shadow": true,
+        "center": true,
+        "visible": false,
+        "skipTaskbar": false,
+        "dragDropEnabled": false,
+        "zoomHotkeysEnabled": false,
+        "backgroundColor": "#00000000"
+      }
+    ],
+    "security": {
+      "csp": "default-src 'self'; img-src 'self' asset: http://asset.localhost data:; style-src 'self' 'unsafe-inline'; script-src 'self'"
+    }
+  },
+  "bundle": {
+    "active": false,
+    "icon": [
+      "icons/32x32.png",
+      "icons/128x128.png",
+      "icons/icon.ico"
+    ]
+  }
+}

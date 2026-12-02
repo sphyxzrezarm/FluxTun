@@ -1,0 +1,34 @@
+import { motion } from "framer-motion";
+import { PowerIcon } from "./Icons";
+import type { ConnectionStatus } from "../types";
+
+export function ConnectButton({ status, onClick }: { status: ConnectionStatus; onClick: () => void }) {
+  const on = status === "connected";
+  const busy = status === "connecting";
+  return (
+    <div className="connect-wrap">
+      <div className={on ? "orb on" : "orb"} />
+      {on ? (
+        <motion.span
+          className="pulse-ring"
+          animate={{ scale: [0.9, 1.16], opacity: [0.7, 0] }}
+          transition={{ duration: 1.8, repeat: Infinity, ease: "easeOut" }}
+        />
+      ) : null}
+      <motion.button
+        className={on ? "connect-btn on" : "connect-btn"}
+        onClick={onClick}
+        disabled={busy}
+        whileTap={{ scale: 0.96 }}
+        animate={on ? { scale: [1, 1.035, 1] } : { scale: 1 }}
+        transition={on ? { duration: 2.4, repeat: Infinity, ease: "easeInOut" } : { duration: 0.2 }}
+        aria-label={on ? "Disconnect" : "Connect"}
+      >
+        {busy ? <span className="ring" /> : null}
+        <span className="power-glyph">
+          <PowerIcon />
+        </span>
+      </motion.button>
+    </div>
+  );
+}

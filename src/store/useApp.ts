@@ -1,0 +1,278 @@
+import { create } from "zustand";
+import { api, onEvent } from "../lib/api";
+import { explain, t } from "../lib/i18n";
+import type { ExitInfo, ImportResult, Language, PingResult, SettingsPatch, SpeedSample, Tab, Traffic, UiState } from "../types";
+
+interface Toast {
+  id: string;
+  text: string;
+  tone?: "error";
+}
+
+const initial: UiState = {
+  settings: {
+    mode: "system",
+    theme: "dark",
+    accent: "violet",
+    language: "ru",
+    autostart: false,
+    autoConnect: false,
+    closeToTray: true,
+    selectedServerId: null,
+    bypassRu: true,
+    directExceptions: "",
+    directApps: "",
+    proxyApps: "",
+    tlsFragment: false,
+    multiplex: false,
+    ipStrategy: "auto",
+    mixedPort: 0,
+    subscriptionUserAgent: "auto",
+    subscriptionUserAgentCustom: "",
+    pingMethod: "url",
+    pingUrl: "http://gstatic.com",
+    subscriptionAutoUpdate: true,
+    coreEngine: "auto",
+    overlayEnabled: false,
+    overlayHotkey: "Alt+V",
+    deviceHwid: "",
+  },
+  subscriptions: [],
+  servers: [],
+  connection: {
+    status: "disconnected",
+    serverId: null,
+    connectedAt: null,
+    error: null,
+    isAdmin: false,
+    coreFound: false,
+    activeCoreEngine: "",
+  },
+  appVersion: "1.0.0",
+};
+
+interface AppStore {
+  ready: boolean;
+  state: UiState;
+  logs: string[];
+  traffic: Traffic;
+  samples: SpeedSample[];
+  sampleAt: number;
+  sessionUp: number;
+  sessionDown: number;
+  exitInfo: ExitInfo | null;
+  tab: Tab;
+  sheetOpen: boolean;
+  adminOpen: boolean;
+  supportOpen: boolean;
+  toasts: Toast[];
+  pinging: boolean;
+  pingingIds: string[];
+  setTab: (tab: Tab) => void;
+  setSheet: (open: boolean) => void;
+  setAdmin: (open: boolean) => void;
+  setSupport: (open: boolean) => void;
+  pushToast: (text: string, tone?: "error") => void;
+  dismiss: (id: string) => void;
+  boot: () => Promise<() => void>;
+  connect: () => Promise<void>;
+  disconnect: () => Promise<void>;
+  setMode: (mode: "system" | "tun") => Promise<void>;
+  selectServer: (id: string) => Promise<void>;
+  removeServer: (id: string) => Promise<void>;
+  removeSubscription: (id: string) => Promise<void>;
+  importClipboard: () => Promise<void>;
+  importText: (text: string) => Promise<void>;
+  refreshSubscription: (id: string) => Promise<void>;
+  pingAll: () => Promise<void>;
+  pingOne: (id: string) => Promise<void>;
+  patchSettings: (patch: SettingsPatch) => Promise<void>;
+  refreshExit: () => Promise<void>;
+  clearLogs: () => Promise<void>;
+  relaunch: () => Promise<void>;
+}
+
+function language(): Language {
+  return useApp.getState().state.settings.language;
+}
+
+async function guard(work: () => Promise<void>) {
+  try {
+    await work();
+  } catch (error) {
+    const message = explain(language(), error);
+    if (message === "need_admin") {
+      useApp.getState().setAdmin(true);
+      return;
+    }
+    useApp.getState().pushToast(message);
+  }
+}
+
+function toastImport(result: ImportResult) {
+  const lang = language();
+  useApp.getState().pushToast(
+    `${t(lang, "importDone")}: ${result.name} · ${result.added} ${t(lang, "added")}, ${result.updated} ${t(lang, "updated")}`,
+  );
+}
+
+export const useApp = create<AppStore>((set, get) => ({
+  ready: false,
+  state: initial,
+  logs: [],
+  traffic: { up: 0, down: 0 },
+  samples: [],
+  sampleAt: 0,
+  sessionUp: 0,
+  sessionDown: 0,
+  exitInfo: null,
+  tab: "home",
+  sheetOpen: false,
+  adminOpen: false,
+  supportOpen: false,
+  toasts: [],
+  pinging: false,
+  pingingIds: [],
+  setTab: (tab) => set({ tab, sheetOpen: false }),
+  setSheet: (sheetOpen) => set({ sheetOpen }),
+  setAdmin: (adminOpen) => set({ adminOpen }),
+  setSupport: (supportOpen) => set({ supportOpen }),
+  pushToast: (text, tone) => {
+    const id = crypto.randomUUID();
+    set((store) => ({ toasts: [...store.toasts.slice(-3), { id, text, tone }] }));
+    window.setTimeout(() => get().dismiss(id), 3400);
+  },
+  dismiss: (id) => set((store) => ({ toasts: store.toasts.filter((toast) => toast.id !== id) })),
+  boot: async () => {
+    const unsubs: Array<() => void> = [];
+    unsubs.push(await onEvent<UiState>("core-state", (next) => {
+      if (next.connection.error?.includes("need_admin")) get().setAdmin(true);
+      set((store) => {
+        const connected = next.connection.status === "connected";
+        const stayed = connected && store.state.connection.status === "connected";
+        return {
+          state: next,
+          traffic: connected ? store.traffic : { up: 0, down: 0 },
+          samples: stayed ? store.samples : [],
+          sampleAt: stayed ? store.sampleAt : 0,
+          sessionUp: stayed ? store.sessionUp : 0,
+          sessionDown: stayed ? store.sessionDown : 0,
+          exitInfo: connected ? store.exitInfo : null,
+        };
+      });
+    }));
+    unsubs.push(await onEvent<boolean>("overlay-visibility-changed", (visible) => {
+      set((store) => ({
+        state: {
+          ...store.state,
+          settings: { ...store.state.settings, overlayEnabled: visible },
+        },
+      }));
+    }));
+    unsubs.push(await onEvent<string>("core-log", (line) => {
+      set((store) => ({ logs: [...store.logs, line].slice(-1500) }));
+    }));
+    unsubs.push(await onEvent<string>("subscription-notice", (text) => {
+      const message = text.trim();
+      if (message) get().pushToast(message);
+    }));
+    unsubs.push(await onEvent<PingResult>("server-ping-updated", ({ serverId, pingMs }) => {
+      set((store) => ({
+        pingingIds: store.pingingIds.filter((id) => id !== serverId),
+        state: {
+          ...store.state,
+          servers: store.state.servers.map((server) => (server.id === serverId ? { ...server, pingMs } : server)),
+        },
+      }));
+    }));
+    unsubs.push(await onEvent("ping-all-finished", () => {
+      set({ pinging: false, pingingIds: [] });
+    }));
+    unsubs.push(await onEvent<Traffic>("traffic", (traffic) => {
+      set((store) => {
+        if (store.state.connection.status !== "connected") return { traffic };
+        const now = Date.now();
+        const dt = store.sampleAt ? Math.min(2, (now - store.sampleAt) / 1000) : 1;
+        return {
+          traffic,
+          sampleAt: now,
+          sessionUp: store.sessionUp + traffic.up * dt,
+          sessionDown: store.sessionDown + traffic.down * dt,
+          samples: [...store.samples, { up: traffic.up, down: traffic.down }].slice(-48),
+        };
+      });
+    }));
+    try {
+      const [state, logs] = await Promise.all([api.getState(), api.getLogs()]);
+      if (state.connection.error?.includes("need_admin")) get().setAdmin(true);
+      set({
+        ready: true,
+        state,
+        logs,
+        traffic: state.connection.status === "connected" ? get().traffic : { up: 0, down: 0 },
+      });
+    } catch (error) {
+      set({ ready: true });
+      get().pushToast(explain(language(), error));
+    }
+    return () => unsubs.forEach((unsub) => unsub());
+  },
+  connect: () => guard(async () => { await api.connect(); }),
+  disconnect: () => guard(async () => { await api.disconnect(); }),
+  setMode: (mode) => guard(async () => { await api.setMode(mode); }),
+  selectServer: (id) => guard(async () => {
+    await api.selectServer(id);
+    set({ sheetOpen: false });
+  }),
+  removeServer: (id) => guard(async () => { await api.deleteServer(id); }),
+  removeSubscription: (id) => guard(async () => { await api.deleteSubscription(id); }),
+  importClipboard: () => guard(async () => {
+    const result = await api.importClipboard();
+    toastImport(result);
+    set({ tab: "servers", sheetOpen: false });
+  }),
+  importText: (text) => guard(async () => {
+    const result = await api.importText(text);
+    toastImport(result);
+    set({ tab: "servers", sheetOpen: false });
+  }),
+  refreshSubscription: (id) => guard(async () => {
+    const result = await api.refreshSubscription(id);
+    if (result.empty) {
+      useApp.getState().pushToast(t(language(), "subscriptionEmpty"));
+    } else {
+      toastImport(result);
+    }
+  }),
+  pingAll: () => guard(async () => {
+    const ids = get().state.servers.filter((server) => !server.info && !server.isDivider).map((server) => server.id);
+    set({ pinging: true, pingingIds: ids });
+    try {
+      await api.pingAll();
+    } finally {
+      set({ pinging: false, pingingIds: [] });
+    }
+  }),
+  pingOne: (id) => guard(async () => {
+    set((store) => ({ pingingIds: store.pingingIds.includes(id) ? store.pingingIds : [...store.pingingIds, id] }));
+    try {
+      await api.pingServer(id);
+    } finally {
+      set((store) => ({ pingingIds: store.pingingIds.filter((item) => item !== id) }));
+    }
+  }),
+  patchSettings: (patch) => guard(async () => { await api.updateSettings(patch); }),
+  refreshExit: async () => {
+    try {
+      const exitInfo = await api.exitInfo();
+      set({ exitInfo });
+    } catch {
+      set({ exitInfo: null });
+    }
+  },
+  clearLogs: () => guard(async () => {
+    await api.clearLogs();
+    set({ logs: [] });
+  }),
+  relaunch: () => guard(async () => { await api.relaunchAdmin(); }),
+}));

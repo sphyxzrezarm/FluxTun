@@ -1,0 +1,560 @@
+use std::sync::atomic::{AtomicBool, AtomicU32, Ordering};
+use std::sync::{mpsc, Mutex};
+use std::thread;
+use std::time::{Duration, Instant};
+
+use serde::Serialize;
+use tauri::{AppHandle, Emitter, Manager};
+
+use crate::commands::{self, AppState};
+use crate::core;
+use crate::models::mixed_port;
+
+const WM_APP: u32 = 0x8000;
+const WH_KEYBOARD_LL: i32 = 13;
+const WM_KEYDOWN: u32 = 0x0100;
+const WM_KEYUP: u32 = 0x0101;
+const WM_SYSKEYDOWN: u32 = 0x0104;
+const WM_SYSKEYUP: u32 = 0x0105;
+const MOD_ALT: u32 = 0x0001;
+const MOD_CONTROL: u32 = 0x0002;
+const MOD_SHIFT: u32 = 0x0004;
+const MOD_WIN: u32 = 0x0008;
+const MOD_NOREPEAT: u32 = 0x4000;
+const VK_SHIFT: i32 = 0x10;
+const VK_CONTROL: i32 = 0x11;
+const VK_MENU: i32 = 0x12;
+const VK_LWIN: i32 = 0x5B;
+const VK_RWIN: i32 = 0x5C;
+
+static HOTKEY: Mutex<String> = Mutex::new(String::new());
+static HOOK_THREAD: AtomicU32 = AtomicU32::new(0);
+static LATCHED_VK: AtomicU32 = AtomicU32::new(0);
+static MOD_STATE: AtomicU32 = AtomicU32::new(0);
+static SWALLOW_ALT: AtomicBool = AtomicBool::new(false);
+static RECORDING: AtomicBool = AtomicBool::new(false);
+static LOOKUP: AtomicBool = AtomicBool::new(false);
+static EXIT: Mutex<ExitCache> = Mutex::new(ExitCache { ip: String::new(), code: String::new(), at: None });
+
+struct ExitCache {
+    ip: String,
+    code: String,
+    at: Option<Instant>,
+}
+
+#[derive(Clone, Serialize)]
+#[serde(rename_all = "camelCase")]
+struct VpnTelemetry {
+    connected: bool,
+    download_speed: u64,
+    upload_speed: u64,
+    external_ip: String,
+    country_code: String,
+    language: String,
+}
+
+pub fn start(app: AppHandle) {
+    let ticker = app.clone();
+    thread::spawn(move || {
+        loop {
+            thread::sleep(Duration::from_secs(1));
+            refresh_exit(&ticker);
+            publish(&ticker);
+        }
+    });
+    #[cfg(windows)]
+    {
+        install_hotkey_app(app.clone());
+        spawn_hotkey_thread();
+    }
+    sync(&app);
+    publish(&app);
+}
+
+pub fn sync(app: &AppHandle) {
+    let (enabled, hotkey) = {
+        let state = app.state::<AppState>();
+        let session = commands::lock(&state.inner);
+        let settings = &session.store.db.settings;
+        (settings.overlay_enabled, settings.overlay_hotkey.clone())
+    };
+    if let Some(window) = app.get_webview_window("overlay") {
+        let _ = window.set_shadow(false);
+    }
+    apply_visibility(app, enabled);
+    if let Ok(mut slot) = HOTKEY.lock() {
+        *slot = if parse_hotkey(&hotkey).is_some() { hotkey } else { "Alt+V".to_string() };
+    }
+}
+
+pub fn set_recording(recording: bool) {
+    RECORDING.store(recording, Ordering::Release);
+}
+
+pub fn set_enabled(app: &AppHandle, enabled: bool) {
+    let _ = crate::commands::set_overlay_visible(app.clone(), enabled);
+}
+
+pub fn publish(app: &AppHandle) {
+    let payload = telemetry(app);
+    let _ = app.emit_to("overlay", "vpn-telemetry", payload);
+}
+
+pub fn normalize_hotkey(value: &str) -> String {
+    let mut parts = Vec::new();
+    for token in value.split('+') {
+        let token = token.trim();
+        if token.is_empty() {
+            continue;
+        }
+        parts.push(match token.to_ascii_lowercase().as_str() {
+            "ctrl" | "control" => "Ctrl".to_string(),
+            "alt" => "Alt".to_string(),
+            "shift" => "Shift".to_string(),
+            "win" | "meta" | "super" => "Win".to_string(),
+            other => canonical_key(other),
+        });
+    }
+    if parts.len() < 2 || parse_hotkey(&parts.join("+")).is_none() {
+        return "Alt+V".to_string();
+    }
+    parts.join("+")
+}
+
+fn canonical_key(token: &str) -> String {
+    match token.to_ascii_lowercase().as_str() {
+        "space" => return "Space".to_string(),
+        "tab" => return "Tab".to_string(),
+        "~" | "`" | "oem_3" | "oem3" => return "~".to_string(),
+        _ => {}
+    }
+    if token.len() == 1 {
+        let ch = token.chars().next().unwrap_or(' ');
+        if ch.is_ascii_alphanumeric() {
+            return ch.to_ascii_uppercase().to_string();
+        }
+    }
+    let lower = token.to_ascii_lowercase();
+    if let Some(rest) = lower.strip_prefix('f') {
+        if let Ok(number) = rest.parse::<u32>() {
+            if (1..=12).contains(&number) {
+                return format!("F{number}");
+            }
+        }
+    }
+    token.to_string()
+}
+
+fn parse_hotkey(spec: &str) -> Option<(u32, u32)> {
+    let mut mods = MOD_NOREPEAT;
+    let mut key = None;
+    for token in spec.split('+') {
+        match token.trim().to_ascii_lowercase().as_str() {
+            "" => continue,
+            "ctrl" | "control" => mods |= MOD_CONTROL,
+            "alt" => mods |= MOD_ALT,
+            "shift" => mods |= MOD_SHIFT,
+            "win" | "meta" | "super" => mods |= MOD_WIN,
+            other => key = virtual_key(other),
+        }
+    }
+    let key = key?;
+    if mods == MOD_NOREPEAT {
+        return None;
+    }
+    Some((mods, key))
+}
+
+fn virtual_key(token: &str) -> Option<u32> {
+    let token = token.trim();
+    let lower = token.to_ascii_lowercase();
+    match lower.as_str() {
+        "space" => return Some(0x20),
+        "tab" => return Some(0x09),
+        "~" | "`" | "oem_3" | "oem3" => return Some(0xC0),
+        _ => {}
+    }
+    if token.chars().count() == 1 {
+        let ch = token.chars().next()?.to_ascii_uppercase();
+        if ch.is_ascii_digit() {
+            return Some(ch as u32);
+        }
+        if ch.is_ascii_uppercase() {
+            return Some(ch as u32);
+        }
+    }
+    let rest = lower.strip_prefix('f')?;
+    let number = rest.parse::<u32>().ok()?;
+    if (1..=12).contains(&number) {
+        Some(0x70 + number - 1)
+    } else {
+        None
+    }
+}
+
+fn supported_vk(vk: u32) -> bool {
+    (0x30..=0x39).contains(&vk) || (0x41..=0x5A).contains(&vk) || (0x70..=0x7B).contains(&vk) || vk == 0x09 || vk == 0x20 || vk == 0xC0
+}
+
+fn is_plain_modifier(vk: u32) -> bool {
+    matches!(vk, 0x10 | 0x11 | 0x12 | 0x5B | 0x5C | 0xA0 | 0xA1 | 0xA2 | 0xA3 | 0xA4 | 0xA5)
+}
+
+/// Exact modifier match: Alt+V does not fire while Ctrl or Shift is also held.
+fn event_matches(spec: &str, vk: u32, alt: bool, ctrl: bool, shift: bool, win: bool) -> bool {
+    if is_plain_modifier(vk) || !supported_vk(vk) {
+        return false;
+    }
+    let Some((mods, key)) = parse_hotkey(spec) else {
+        return false;
+    };
+    vk == key
+        && (mods & MOD_ALT != 0) == alt
+        && (mods & MOD_CONTROL != 0) == ctrl
+        && (mods & MOD_SHIFT != 0) == shift
+        && (mods & MOD_WIN != 0) == win
+}
+
+fn telemetry(app: &AppHandle) -> VpnTelemetry {
+    let state = app.state::<AppState>();
+    let session = commands::lock(&state.inner);
+    let connected = session.core.status == "connected";
+    let (upload, download) = if connected { core::last_speed() } else { (0, 0) };
+    let exit = EXIT.lock().ok();
+    VpnTelemetry {
+        connected,
+        download_speed: download,
+        upload_speed: upload,
+        external_ip: exit.as_ref().map(|item| item.ip.clone()).unwrap_or_default(),
+        country_code: exit.as_ref().map(|item| item.code.clone()).unwrap_or_default(),
+        language: session.store.db.settings.language.clone(),
+    }
+}
+
+fn refresh_exit(app: &AppHandle) {
+    let (connected, port) = {
+        let state = app.state::<AppState>();
+        let session = commands::lock(&state.inner);
+        let port = if session.core.listen_port != 0 {
+            session.core.listen_port
+        } else {
+            mixed_port(&session.store.db.settings)
+        };
+        (session.core.status == "connected", port)
+    };
+    if !connected {
+        if let Ok(mut cache) = EXIT.lock() {
+            cache.ip.clear();
+            cache.code.clear();
+            cache.at = None;
+        }
+        return;
+    }
+    let fresh = EXIT.lock().ok().and_then(|cache| cache.at).is_some_and(|at| at.elapsed() < Duration::from_secs(15));
+    if fresh || LOOKUP.swap(true, Ordering::AcqRel) {
+        return;
+    }
+    thread::spawn(move || {
+        let found = tauri::async_runtime::block_on(lookup_exit(port));
+        if let Ok(mut cache) = EXIT.lock() {
+            cache.at = Some(Instant::now());
+            if let Some((ip, code)) = found {
+                cache.ip = ip;
+                cache.code = code;
+            }
+        }
+        LOOKUP.store(false, Ordering::Release);
+    });
+}
+
+async fn lookup_exit(port: u16) -> Option<(String, String)> {
+    let proxy = reqwest::Proxy::all(format!("http://127.0.0.1:{port}")).ok()?;
+    let client = reqwest::Client::builder().proxy(proxy).timeout(Duration::from_secs(6)).build().ok()?;
+    let body: serde_json::Value = client.get("https://ipwho.is/").send().await.ok()?.json().await.ok()?;
+    if body.get("success") == Some(&serde_json::Value::Bool(false)) {
+        return None;
+    }
+    let ip = body.get("ip").and_then(|value| value.as_str()).unwrap_or("").trim().to_string();
+    if ip.is_empty() {
+        return None;
+    }
+    let code = body.get("country_code").and_then(|value| value.as_str()).unwrap_or("").to_string();
+    Some((ip, code))
+}
+
+/// Logical size from `tauri.conf.json`. Physical placement is `screen - 440 - 16` at 100% scale.
+pub fn place_top_right(window: &tauri::WebviewWindow) {
+    const WIDTH: f64 = 440.0;
+    const HEIGHT: f64 = 120.0;
+    const MARGIN: f64 = 16.0;
+    let _ = window.set_size(tauri::LogicalSize::new(WIDTH, HEIGHT));
+    let monitor = window
+        .primary_monitor()
+        .ok()
+        .flatten()
+        .or_else(|| window.current_monitor().ok().flatten());
+    let Some(monitor) = monitor else {
+        return;
+    };
+    let origin = monitor.position();
+    let area = monitor.size();
+    let scale = monitor.scale_factor();
+    let width = (WIDTH * scale).round() as i32;
+    let margin = (MARGIN * scale).round() as i32;
+    let x = origin.x + area.width as i32 - width - margin;
+    let y = origin.y + margin;
+    let _ = window.set_position(tauri::PhysicalPosition::new(x, y));
+}
+
+fn apply_visibility(app: &AppHandle, enabled: bool) {
+    let Some(window) = app.get_webview_window("overlay") else {
+        return;
+    };
+    if enabled {
+        place_top_right(&window);
+        let _ = window.show();
+    } else {
+        let _ = window.hide();
+        force_os_hide(&window);
+    }
+}
+
+/// `Window::hide` does nothing when Tao's VISIBLE flag is already clear.
+/// Showing the overlay with a raw `ShowWindow` left that flag clear while the HWND stayed on screen.
+pub fn force_os_hide(window: &tauri::WebviewWindow) {
+    #[cfg(windows)]
+    {
+        const SW_HIDE: i32 = 0;
+        if let Ok(hwnd) = window.hwnd() {
+            unsafe { ShowWindow(hwnd.0, SW_HIDE); }
+        }
+    }
+    #[cfg(not(windows))]
+    {
+        let _ = window;
+    }
+}
+
+#[cfg(windows)]
+fn spawn_hotkey_thread() {
+    let (tx, rx) = mpsc::channel();
+    thread::spawn(move || unsafe {
+        let mut msg = Msg::default();
+        PeekMessageW(&mut msg, std::ptr::null_mut(), 0, 0, 0);
+        HOOK_THREAD.store(GetCurrentThreadId(), Ordering::Release);
+        let hook = SetWindowsHookExW(WH_KEYBOARD_LL, Some(keyboard_proc), std::ptr::null_mut(), 0);
+        if hook.is_null() {
+            eprintln!("overlay keyboard hook was not installed");
+            if let Some(app) = HOTKEY_APP.lock().ok().and_then(|slot| slot.clone()) {
+                commands::push_core_log(&app, "[Hotkey] Keyboard hook was not installed");
+            }
+        }
+        let _ = tx.send(());
+        loop {
+            let code = GetMessageW(&mut msg, std::ptr::null_mut(), 0, 0);
+            if code == 0 || code == -1 {
+                break;
+            }
+            if msg.message == WM_APP {
+                let app = HOTKEY_APP.lock().ok().and_then(|slot| slot.clone());
+                if let Some(app) = app {
+                    toggle(&app);
+                }
+                continue;
+            }
+            TranslateMessage(&msg);
+            DispatchMessageW(&msg);
+        }
+        if !hook.is_null() {
+            UnhookWindowsHookEx(hook);
+        }
+    });
+    let _ = rx.recv_timeout(Duration::from_secs(2));
+}
+
+#[cfg(windows)]
+unsafe extern "system" fn keyboard_proc(code: i32, wparam: usize, lparam: isize) -> isize {
+    if code == 0 {
+        let event = &*(lparam as *const KbdLlHook);
+        let down = wparam == WM_KEYDOWN as usize || wparam == WM_SYSKEYDOWN as usize;
+        let up = wparam == WM_KEYUP as usize || wparam == WM_SYSKEYUP as usize;
+        if let Some(bit) = modifier_bit(event.vk_code) {
+            if down {
+                MOD_STATE.fetch_or(bit, Ordering::Release);
+            } else if up {
+                MOD_STATE.fetch_and(!bit, Ordering::Release);
+            }
+        }
+        if down && hotkey_matches(event.vk_code, event.flags) {
+            if RECORDING.load(Ordering::Acquire) {
+                return CallNextHookEx(std::ptr::null_mut(), code, wparam, lparam);
+            }
+            let repeat = LATCHED_VK.swap(event.vk_code, Ordering::AcqRel) == event.vk_code;
+            if !repeat {
+                let spec = HOTKEY.lock().ok().map(|slot| slot.clone()).unwrap_or_default();
+                if parse_hotkey(if spec.is_empty() { "Alt+V" } else { spec.as_str() }).is_some_and(|(mods, _)| mods & MOD_ALT != 0) {
+                    SWALLOW_ALT.store(true, Ordering::Release);
+                }
+                let thread = HOOK_THREAD.load(Ordering::Acquire);
+                if thread != 0 {
+                    PostThreadMessageW(thread, WM_APP, 0, 0);
+                }
+            }
+            return 1;
+        }
+        if up && LATCHED_VK.load(Ordering::Acquire) == event.vk_code {
+            LATCHED_VK.store(0, Ordering::Release);
+        }
+        if up && (event.vk_code == VK_MENU as u32 || event.vk_code == 0xA4 || event.vk_code == 0xA5) && SWALLOW_ALT.swap(false, Ordering::AcqRel) {
+            return 1;
+        }
+    }
+    CallNextHookEx(std::ptr::null_mut(), code, wparam, lparam)
+}
+
+#[cfg(windows)]
+fn hotkey_matches(vk: u32, flags: u32) -> bool {
+    let spec = HOTKEY.lock().ok().map(|slot| slot.clone()).filter(|spec| !spec.is_empty()).unwrap_or_else(|| "Alt+V".to_string());
+    const LLKHF_ALTDOWN: u32 = 0x20;
+    let alt = async_down(VK_MENU) || (flags & LLKHF_ALTDOWN) != 0 || MOD_STATE.load(Ordering::Acquire) & MOD_ALT != 0;
+    let ctrl = async_down(VK_CONTROL) || MOD_STATE.load(Ordering::Acquire) & MOD_CONTROL != 0;
+    let shift = async_down(VK_SHIFT) || MOD_STATE.load(Ordering::Acquire) & MOD_SHIFT != 0;
+    let win = async_down(VK_LWIN) || async_down(VK_RWIN) || MOD_STATE.load(Ordering::Acquire) & MOD_WIN != 0;
+    event_matches(&spec, vk, alt, ctrl, shift, win)
+}
+
+#[cfg(windows)]
+fn async_down(vk: i32) -> bool {
+    unsafe { (GetAsyncKeyState(vk) as u16 & 0x8000) != 0 }
+}
+
+#[cfg(windows)]
+fn modifier_bit(vk: u32) -> Option<u32> {
+    match vk {
+        0x12 | 0xA4 | 0xA5 => Some(MOD_ALT),
+        0x11 | 0xA2 | 0xA3 => Some(MOD_CONTROL),
+        0x10 | 0xA0 | 0xA1 => Some(MOD_SHIFT),
+        0x5B | 0x5C => Some(MOD_WIN),
+        _ => None,
+    }
+}
+
+#[cfg(windows)]
+#[repr(C)]
+struct KbdLlHook {
+    vk_code: u32,
+    scan_code: u32,
+    flags: u32,
+    time: u32,
+    extra: usize,
+}
+
+#[cfg(windows)]
+static HOTKEY_APP: Mutex<Option<AppHandle>> = Mutex::new(None);
+
+#[cfg(windows)]
+fn toggle(app: &AppHandle) {
+    if RECORDING.load(Ordering::Acquire) {
+        return;
+    }
+    let visible = {
+        let state = app.state::<AppState>();
+        let session = commands::lock(&state.inner);
+        !session.store.db.settings.overlay_enabled
+    };
+    if commands::set_overlay_visible(app.clone(), visible).is_ok() {
+        commands::push_core_log(app, format!("[Hotkey] Toggled overlay: visible = {visible}"));
+    }
+}
+
+#[cfg(windows)]
+fn spawn_hotkey_thread_app(app: AppHandle) {
+    if let Ok(mut slot) = HOTKEY_APP.lock() {
+        *slot = Some(app);
+    }
+}
+
+#[cfg(windows)]
+#[repr(C)]
+struct Msg {
+    hwnd: *mut std::ffi::c_void,
+    message: u32,
+    wparam: usize,
+    lparam: isize,
+    time: u32,
+    pt_x: i32,
+    pt_y: i32,
+}
+
+#[cfg(windows)]
+impl Default for Msg {
+    fn default() -> Self {
+        Self {
+            hwnd: std::ptr::null_mut(),
+            message: 0,
+            wparam: 0,
+            lparam: 0,
+            time: 0,
+            pt_x: 0,
+            pt_y: 0,
+        }
+    }
+}
+
+#[cfg(windows)]
+#[link(name = "user32")]
+extern "system" {
+    fn GetMessageW(msg: *mut Msg, hwnd: *mut std::ffi::c_void, min: u32, max: u32) -> i32;
+    fn PeekMessageW(msg: *mut Msg, hwnd: *mut std::ffi::c_void, min: u32, max: u32, remove: u32) -> i32;
+    fn TranslateMessage(msg: *const Msg) -> i32;
+    fn DispatchMessageW(msg: *const Msg) -> isize;
+    fn SetWindowsHookExW(
+        id: i32,
+        proc: Option<unsafe extern "system" fn(i32, usize, isize) -> isize>,
+        module: *mut std::ffi::c_void,
+        thread: u32,
+    ) -> *mut std::ffi::c_void;
+    fn UnhookWindowsHookEx(hook: *mut std::ffi::c_void) -> i32;
+    fn CallNextHookEx(hook: *mut std::ffi::c_void, code: i32, wparam: usize, lparam: isize) -> isize;
+    fn GetAsyncKeyState(vk: i32) -> i16;
+    fn PostThreadMessageW(thread: u32, msg: u32, wparam: usize, lparam: isize) -> i32;
+    fn ShowWindow(hwnd: *mut std::ffi::c_void, cmd: i32) -> i32;
+}
+
+#[cfg(windows)]
+#[link(name = "kernel32")]
+extern "system" {
+    fn GetCurrentThreadId() -> u32;
+}
+
+#[cfg(windows)]
+pub fn install_hotkey_app(app: AppHandle) {
+    spawn_hotkey_thread_app(app);
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn alt_v_is_the_default_binding() {
+        let (mods, key) = parse_hotkey("Alt+V").unwrap();
+        assert_eq!(key, b'V' as u32);
+        assert_ne!(mods & MOD_ALT, 0);
+        assert_eq!(normalize_hotkey("alt+v"), "Alt+V");
+        assert_eq!(normalize_hotkey("ctrl+shift+o"), "Ctrl+Shift+O");
+        assert_eq!(normalize_hotkey("alt+f1"), "Alt+F1");
+        assert_eq!(normalize_hotkey("alt+space"), "Alt+Space");
+        assert_eq!(normalize_hotkey("ctrl+tab"), "Ctrl+Tab");
+        assert_eq!(normalize_hotkey("alt+`"), "Alt+~");
+        assert!(parse_hotkey("F1").is_none());
+        assert!(event_matches("Alt+V", b'V' as u32, true, false, false, false));
+        assert!(!event_matches("Alt+V", b'V' as u32, true, true, false, false));
+        assert!(!event_matches("Alt+V", b'V' as u32, true, false, true, false));
+        assert!(event_matches("Ctrl+Shift+O", b'O' as u32, false, true, true, false));
+        assert_eq!(virtual_key("F12"), Some(0x7B));
+        assert_eq!(virtual_key("space"), Some(0x20));
+        assert_eq!(virtual_key("tab"), Some(0x09));
+        assert_eq!(virtual_key("~"), Some(0xC0));
+    }
+}

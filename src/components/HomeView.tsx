@@ -1,0 +1,262 @@
+import { useEffect, useState } from "react";
+import { ConnectButton } from "./ConnectButton";
+import { CountryFlag } from "./CountryFlag";
+import { ActivityIcon, ChevronRight, DownIcon, RefreshCwIcon, UpIcon } from "./Icons";
+import { Sparkline } from "./SpeedChart";
+import { useServerMenu } from "./ServerMenu";
+import { displayName, formatDuration, formatPing, formatRate, formatTotal, pingTone } from "../lib/format";
+import { t } from "../lib/i18n";
+import { useApp } from "../store/useApp";
+import type { ServerView } from "../types";
+
+export function HomeView() {
+  const state = useApp((store) => store.state);
+  const traffic = useApp((store) => store.traffic);
+  const samples = useApp((store) => store.samples);
+  const sessionUp = useApp((store) => store.sessionUp);
+  const sessionDown = useApp((store) => store.sessionDown);
+  const exitInfo = useApp((store) => store.exitInfo);
+  const refreshExit = useApp((store) => store.refreshExit);
+  const connect = useApp((store) => store.connect);
+  const disconnect = useApp((store) => store.disconnect);
+  const setTab = useApp((store) => store.setTab);
+  const selectServer = useApp((store) => store.selectServer);
+  const pingOne = useApp((store) => store.pingOne);
+  const pingAll = useApp((store) => store.pingAll);
+  const pinging = useApp((store) => store.pinging);
+  const pingingIds = useApp((store) => store.pingingIds);
+  const pushToast = useApp((store) => store.pushToast);
+  const lang = state.settings.language;
+  const status = state.connection.status;
+  const server = state.servers.find((item) => item.id === state.settings.selectedServerId && !item.info);
+  const [now, setNow] = useState(() => Date.now());
+  const [testing, setTesting] = useState(false);
+  const menu = useServerMenu();
+
+  useEffect(() => {
+    const timer = window.setInterval(() => setNow(Date.now()), 1000);
+    return () => window.clearInterval(timer);
+  }, []);
+
+  useEffect(() => {
+    if (status !== "connected") return;
+    void refreshExit();
+    const timer = window.setInterval(() => void refreshExit(), 15000);
+    return () => window.clearInterval(timer);
+  }, [status, refreshExit]);
+
+  const quick = quickPick(state.servers);
+  const showQuick = state.subscriptions.some(
+    (sub) => state.servers.filter((s) => s.subscriptionId === sub.id && !s.info && !s.isDivider).length > 2,
+  );
+  const elapsed = status === "connected" && state.connection.connectedAt ? now - state.connection.connectedAt : 0;
+  const live = status === "connected";
+  const history = live ? samples.slice(-30) : [];
+  const downNow = live ? traffic.down : 0;
+  const upNow = live ? traffic.up : 0;
+  const label = status === "connected"
+    ? t(lang, "badgeOn")
+    : status === "connecting"
+      ? t(lang, "statusConnecting")
+      : status === "error"
+        ? state.connection.error || t(lang, "badgeOff")
+        : t(lang, "badgeOff");
+
+  return (
+    <div className="dash">
+      {!state.connection.coreFound ? <div className="banner">{t(lang, "coreMissing")}</div> : null}
+      <section className="dash-top">
+        <div className="hero glass">
+          <ConnectButton status={status} onClick={() => void (status === "connected" ? disconnect() : connect())} />
+          <div className="hero-copy min-w-0 px-5">
+            <div className="flex items-center gap-2 text-sm">
+              <span className={`status-dot ${status === "connected" ? "on" : status === "connecting" ? "busy" : status === "error" ? "bad" : ""}`} />
+              <span>{label}</span>
+            </div>
+            <div className="timer tabular-nums text-[22px]">{formatDuration(elapsed)}</div>
+            <div className="text-xs" style={{ color: "var(--muted)" }}>
+              {status === "connected" ? t(lang, "tapToDisconnect") : t(lang, "tapToConnect")}
+            </div>
+          </div>
+        </div>
+        <div className="server-stack">
+          <button
+            type="button"
+            className="server-card glass group min-w-0 flex-1 cursor-pointer transition hover:bg-white/10 hover:border-white/25 active:scale-[0.99]"
+            onClick={() => setTab("servers")}
+          >
+            <CountryFlag code={server ? server.flag : ""} className="shrink-0" />
+            <span className="server-copy min-w-0 truncate font-semibold">
+              {server ? `${displayName(server.name)} • ${server.label}` : t(lang, "selectServer")}
+            </span>
+            <span className="ml-auto flex shrink-0 items-center gap-2.5">
+              {server ? <span className={`ping ${pingTone(server.pingMs)}`}>{formatPing(server.pingMs)}</span> : null}
+              <ChevronRight className="chevron h-4 w-4 text-white/50 transition-transform group-hover:translate-x-0.5" />
+            </span>
+          </button>
+          <button
+            type="button"
+            className="ping-test"
+            disabled={!server || testing}
+            onClick={() => {
+              if (!server) return;
+              setTesting(true);
+              void pingOne(server.id).finally(() => setTesting(false));
+            }}
+          >
+            <ActivityIcon className={testing ? "icon-busy" : ""} width={16} height={16} />
+            {t(lang, "testPing")}
+          </button>
+        </div>
+      </section>
+      <section className="telemetry">
+        <div className="section-label">{t(lang, "telemetry")}</div>
+        <div className="grid grid-cols-2 gap-3">
+          <article className="speed-card down glass h-[76px]">
+            <div className="speed-meta">
+              <DownIcon width={14} height={14} />
+              <span>{t(lang, "download")}</span>
+            </div>
+            <div className="speed-value tabular-nums">{formatRate(downNow)}</div>
+            <Sparkline values={history.map((sample) => sample.down)} gradientId="spark-down" color="#38BDF8" />
+          </article>
+          <article className="speed-card up glass h-[76px]">
+            <div className="speed-meta">
+              <UpIcon width={14} height={14} />
+              <span>{t(lang, "upload")}</span>
+            </div>
+            <div className="speed-value tabular-nums">{formatRate(upNow)}</div>
+            <Sparkline values={history.map((sample) => sample.up)} gradientId="spark-up" color="#818CF8" colorEnd="#34D399" />
+          </article>
+        </div>
+        <div className="tele-stats glass grid grid-cols-3 py-2.5 px-4">
+          <div className="stat">
+            <em>{t(lang, "sessionDown")}</em>
+            <b className="tabular-nums">{formatTotal(sessionDown)}</b>
+          </div>
+          <div className="stat">
+            <em>{t(lang, "sessionUp")}</em>
+            <b className="tabular-nums">{formatTotal(sessionUp)}</b>
+          </div>
+          {exitInfo ? (
+            <button
+              type="button"
+              className="stat copyable"
+              title={exitInfo.country}
+              onClick={() => {
+                void navigator.clipboard.writeText(exitInfo.ip).then(() => pushToast(t(lang, "copiedIp")));
+              }}
+            >
+              <em>{t(lang, "exitIp")}</em>
+              <span className="ip-line">
+                <CountryFlag code={exitInfo.code} />
+                <b className="tabular-nums">{exitInfo.ip}</b>
+              </span>
+            </button>
+          ) : (
+            <div className="stat">
+              <em>{t(lang, "exitIp")}</em>
+              <b>{t(lang, "exitUnknown")}</b>
+            </div>
+          )}
+        </div>
+      </section>
+      {showQuick ? (
+        <section className="quick overflow-hidden">
+          <div className="quick-head">
+            <div className="section-label">{t(lang, "quickPick")}</div>
+            <button
+              type="button"
+              className="quick-refresh"
+              disabled={pinging || quick.length === 0}
+              aria-label={t(lang, "pingAllTip")}
+              onClick={() => void pingAll()}
+            >
+              <RefreshCwIcon className={pinging ? "icon-spin" : ""} width={15} height={15} />
+            </button>
+          </div>
+          <div className="quick-grid grid grid-cols-2 gap-2.5 overflow-hidden">
+            {quick.length === 0 ? (
+              <p className="text-sm" style={{ color: "var(--muted)" }}>{t(lang, "emptyServers")}</p>
+            ) : quick.map((item) => (
+              <QuickRow
+                key={item.id}
+                server={item}
+                busy={pingingIds.includes(item.id)}
+                selected={item.id === state.settings.selectedServerId}
+                onSelect={() => void selectServer(item.id)}
+                onMenu={(x, y) => menu.open(item, x, y)}
+              />
+            ))}
+          </div>
+        </section>
+      ) : null}
+      {menu.layer}
+    </div>
+  );
+}
+
+function isServiceNode(server: ServerView): boolean {
+  const host = server.server.trim().toLowerCase();
+  if (!host.includes(".")) return true;
+  const name = displayName(server.name).toLowerCase();
+  return ["обычные сервера", "только при глушилках", "разделитель", "separator"].some((mark) => name.includes(mark));
+}
+
+function isPreferred(server: ServerView): boolean {
+  const label = server.label.toLowerCase();
+  const protocol = server.protocol.toLowerCase();
+  if (protocol === "hysteria2" || label.includes("hysteria")) return true;
+  if (label.includes("reality")) return true;
+  if (label.includes("grpc") && (protocol === "vless" || label.includes("vless"))) return true;
+  if (label.includes("ws") && (protocol === "vless" || label.includes("vless"))) return true;
+  return false;
+}
+
+function quickPick(servers: ServerView[]): ServerView[] {
+  const live = servers.filter((item) => !item.info && !item.isDivider);
+  const normal = live.filter((item) => !isServiceNode(item));
+  const pool = normal.length > 0 ? normal : live;
+  const byPing = (left: ServerView, right: ServerView) => {
+    const rank = Number(isPreferred(right)) - Number(isPreferred(left));
+    if (rank !== 0) return rank;
+    return (left.pingMs ?? 0) - (right.pingMs ?? 0);
+  };
+  const tested = pool.filter((item) => (item.pingMs ?? 0) > 0).sort(byPing);
+  const fresh = pool.filter((item) => item.pingMs == null).sort(byPing);
+  const failed = pool.filter((item) => item.pingMs != null && item.pingMs <= 0);
+  const service = normal.length > 0 ? live.filter(isServiceNode) : [];
+  return [...tested, ...fresh, ...failed, ...service].slice(0, 4);
+}
+
+function QuickRow({
+  server,
+  busy,
+  selected,
+  onSelect,
+  onMenu,
+}: {
+  server: ServerView;
+  busy: boolean;
+  selected: boolean;
+  onSelect: () => void;
+  onMenu: (x: number, y: number) => void;
+}) {
+  return (
+    <button
+      className={selected ? "quick-row glass selected min-w-0" : "quick-row glass min-w-0"}
+      onClick={onSelect}
+      onContextMenu={(event) => {
+        event.preventDefault();
+        onMenu(event.clientX, event.clientY);
+      }}
+    >
+      <CountryFlag code={server.flag} />
+      <span className="min-w-0 flex-1 text-left">
+        <span className="block truncate text-sm font-semibold">{displayName(server.name)}</span>
+        <span className="block truncate text-xs" style={{ color: "var(--muted)" }}>{server.label}</span>
+      </span>
+      <span className={`ping ${busy ? "none" : pingTone(server.pingMs)}`}>{busy ? <i className="ping-spinner" /> : formatPing(server.pingMs)}</span>
+    </button>
+  );
+}
