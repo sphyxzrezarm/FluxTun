@@ -16,8 +16,8 @@ FluxTun — клиент для Windows на базе sing-box и Xray: сист
 
 The app is free and has no ads. If you use it regularly, you can leave a tip:
 
-- [Boosty](https://boosty.to)
-- [CloudTips (SBP)](https://cloudtips.ru)
+- [Boosty](https://boosty.to/sphyx/donate)
+- [CloudTips (SBP)](https://pay.cloudtips.ru/p/7c9346d7)
 
 ## Поддержать разработку
 
