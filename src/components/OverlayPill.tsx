@@ -1,5 +1,5 @@
 import { useEffect, useState } from 'react';
-import { emit, listen } from '@tauri-apps/api/event';
+import { listen } from "@tauri-apps/api/event";
 import { AnimatePresence, motion } from "framer-motion";
 
 import { api, invoke, onEvent } from "../lib/api";
@@ -32,40 +32,43 @@ export function OverlayPill() {
   });
   const [isHovered, setIsHovered] = useState(false);
   const [busy, setBusy] = useState(false);
-  const [theme, setTheme] = useState<Theme>(() => {
-  const storedTheme = readStoredTheme();
-  const initialTheme = storedTheme ? storedTheme : 'dark';
-  emit('theme-changed', initialTheme);
-  return initialTheme;
-});
+  const [theme, setTheme] = useState<Theme>(() => readStoredTheme() ?? "dark");
   const lang: Language = data.language === "en" ? "en" : "ru";
   const mono = theme === "monochrome";
+  const light = theme === "light";
 
   useEffect(() => {
-  const sync = () => {
-    const newTheme = readStoredTheme() || 'dark';
-    setTheme(newTheme);
-    emit('theme-changed', newTheme);
-  };
-  window.addEventListener('storage', sync);
-  const timer = window.setInterval(sync, 2000);
-  return () => {
-    window.removeEventListener('storage', sync);
-    window.clearInterval(timer);
-  };
-}, []);
+    let active = true;
+    const apply = (value: unknown) => {
+      if (!active) return;
+      if (value === "dark" || value === "light" || value === "monochrome") setTheme(value);
+    };
 
-useEffect(() => {
-  let unlisten: (() => void) | undefined;
-  listen<Theme>('theme-changed', (event) => {
-    setTheme(event.payload);
-  }).then((fn) => {
-    unlisten = fn;
-  });
-  return () => {
-    if (unlisten) unlisten();
-  };
-}, []);
+    apply(readStoredTheme());
+    void api
+      .getState()
+      .then((state) => apply(state.settings.theme))
+      .catch(() => {});
+
+    const onStorage = (event: StorageEvent) => {
+      if (event.key && event.key !== "fluxtun.theme") return;
+      apply(readStoredTheme());
+    };
+    window.addEventListener("storage", onStorage);
+
+    let unlistenTheme = () => {};
+    void listen<Theme>("theme-changed", (event) => {
+      apply(event.payload);
+    }).then((fn) => {
+      unlistenTheme = fn;
+    });
+
+    return () => {
+      active = false;
+      window.removeEventListener("storage", onStorage);
+      unlistenTheme();
+    };
+  }, []);
 
   useEffect(() => {
     let stop = () => {};
@@ -101,12 +104,35 @@ useEffect(() => {
 
   const ip = data.externalIp.trim() || t(lang, "overlayLocalIp");
 
+  const capsuleClass = light
+    ? "bg-[#F8FAFC] text-slate-900 border-slate-300 shadow-[0_8px_24px_rgba(15,23,42,0.22)]"
+    : mono
+      ? "border-white/15 bg-[#050505]/95 text-white shadow-[0_8px_32px_rgba(0,0,0,0.6)] backdrop-blur-xl"
+      : "border-white/15 bg-[#0F1219]/85 text-white shadow-[0_8px_32px_rgba(0,0,0,0.6)] backdrop-blur-xl";
+  const topMuted = light ? "text-slate-700" : "text-white/90";
+  const ipClass = light ? "text-slate-900 font-semibold" : "text-white";
+  const dividerClass = light ? "border-slate-200" : "border-white/10";
+  const toggleClass = data.connected
+    ? light
+      ? "bg-rose-100 hover:bg-rose-200 text-rose-800 border-rose-300 font-semibold"
+      : mono
+        ? "bg-white text-black font-semibold hover:bg-neutral-200 border-white/40"
+        : "border-white/15 bg-white/10 text-white hover:bg-white/20 font-semibold"
+    : light
+      ? "bg-indigo-600 hover:bg-indigo-700 text-white font-semibold shadow-xs border-indigo-600"
+      : mono
+        ? "bg-white text-black font-semibold hover:bg-neutral-200 border-white/40"
+        : "border-white/15 bg-white/10 text-white hover:bg-white/20 font-semibold";
+  const hideClass = light
+    ? "bg-slate-200/90 hover:bg-slate-300 text-slate-900 border-slate-300 font-medium"
+    : mono
+      ? "bg-white/15 hover:bg-white/25 text-white border-white/30 font-medium"
+      : "border-white/15 bg-white/10 text-white hover:bg-white/20 font-medium";
+
   return (
     <div className="pointer-events-none flex h-full w-full items-start justify-end bg-transparent px-2 pt-2">
       <motion.div
-        className={`pointer-events-auto w-max max-w-full border select-none shadow-[0_8px_32px_rgba(0,0,0,0.6)] backdrop-blur-xl px-3 py-2 text-xs text-white ${
-          mono ? "border-white/15 bg-[#050505]/95" : "border-white/15 bg-[#0F1219]/85"
-        }`}
+        className={`pointer-events-auto w-max max-w-full border select-none px-3 py-2 text-xs ${capsuleClass}`}
         initial={{ opacity: 0, y: -8, scale: 0.97, borderRadius: 20 }}
         animate={{
           opacity: 1,
@@ -126,16 +152,18 @@ useEffect(() => {
                   ? mono
                     ? "bg-white shadow-[0_0_8px_rgba(255,255,255,0.75)]"
                     : "bg-emerald-400 shadow-[0_0_8px_#34d399]"
-                  : "bg-slate-400"
+                  : light
+                    ? "bg-slate-400"
+                    : "bg-slate-400"
               }`}
             />
             <span className="shrink-0">{data.connected ? t(lang, "overlayOn") : t(lang, "overlayOff")}</span>
           </span>
-          <span className="shrink-0 tabular-nums text-white/90">↓ {formatRate(data.downloadSpeed)}</span>
-          <span className="shrink-0 tabular-nums text-white/90">↑ {formatRate(data.uploadSpeed)}</span>
+          <span className={`shrink-0 tabular-nums ${topMuted}`}>↓ {formatRate(data.downloadSpeed)}</span>
+          <span className={`shrink-0 tabular-nums ${topMuted}`}>↑ {formatRate(data.uploadSpeed)}</span>
           <span className="flex shrink-0 items-center gap-1.5">
             <CountryFlag code={data.countryCode} compact />
-            <span className="shrink-0 tabular-nums">{ip}</span>
+            <span className={`shrink-0 tabular-nums ${ipClass}`}>{ip}</span>
           </span>
         </div>
         <AnimatePresence initial={false}>
@@ -148,14 +176,10 @@ useEffect(() => {
               exit={{ height: 0, opacity: 0 }}
               transition={pillTransition}
             >
-              <div className="mt-2 grid w-full grid-cols-2 gap-1.5 border-t border-white/10 pt-2">
+              <div className={`mt-2 grid w-full grid-cols-2 gap-1.5 border-t pt-2 ${dividerClass}`}>
                 <button
                   type="button"
-                  className={`h-7 rounded-xl border px-2 text-[11px] font-semibold ${
-                    mono
-                      ? 'border-white/40 bg-white/15 text-white hover:bg-white/25'
-                      : (theme === 'light' ? 'border-rose-500/30 bg-rose-500/15 text-rose-700 hover:bg-rose-500/25' : 'border-white/15 bg-white/10 text-white hover:bg-white/20')
-                  }`}
+                  className={`h-7 rounded-xl border px-2 text-[11px] ${toggleClass}`}
                   disabled={busy}
                   onClick={() => void toggleVpn()}
                 >
@@ -163,11 +187,7 @@ useEffect(() => {
                 </button>
                 <button
                   type="button"
-                  className={`h-7 rounded-xl border px-2 text-[11px] ${
-                    mono
-                      ? 'border-white/40 bg-white/15 text-white hover:bg-white/25'
-                      : (theme === 'light' ? 'border-slate-900/15 bg-slate-900/[0.06] text-slate-800 hover:bg-slate-900/[0.12]' : 'border-white/15 bg-white/10 text-white hover:bg-white/20')
-                  }`}
+                  className={`h-7 rounded-xl border px-2 text-[11px] ${hideClass}`}
                   onClick={() => void hide()}
                 >
                   {t(lang, "overlayHide")}

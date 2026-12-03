@@ -1,6 +1,8 @@
 import { useEffect, useState } from "react";
+import { emit } from "@tauri-apps/api/event";
 import { Check } from "lucide-react";
 import { invoke } from "../lib/api";
+import { writeStoredTheme } from "../lib/theme";
 import { GlassSelect } from "./GlassSelect";
 import { Switch } from "./Switch";
 import { t } from "../lib/i18n";
@@ -70,7 +72,15 @@ export function SettingsView() {
           <div className="mb-2 text-sm" style={{ color: "var(--muted)" }}>{t(lang, "theme")}</div>
           <div className="seg">
             {(["dark", "light", "monochrome"] as Theme[]).map((theme) => (
-              <button key={theme} className={settings.theme === theme ? "active" : ""} onClick={() => void patch({ theme })}>
+              <button
+                key={theme}
+                className={settings.theme === theme ? "active" : ""}
+                onClick={() => {
+                  writeStoredTheme(theme);
+                  void emit("theme-changed", theme);
+                  void patch({ theme });
+                }}
+              >
                 {theme === "dark" ? t(lang, "themeDark") : theme === "light" ? t(lang, "themeLight") : t(lang, "themeMono")}
               </button>
             ))}
