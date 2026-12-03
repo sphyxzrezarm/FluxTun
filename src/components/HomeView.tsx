@@ -86,17 +86,29 @@ export function HomeView() {
             onClick={() => setTab("servers")}
           >
             <CountryFlag code={server ? server.flag : ""} className="shrink-0" />
-            <span className="server-copy min-w-0 truncate font-semibold">
+            <span className="flex min-w-0 flex-col">
               {server ? (
-                  <>                    
-                    <span>{displayName(server.name)}</span>
-                    <span className={`text-xs font-medium leading-tight mt-0.5 truncate ${
-                      state.settings.theme === 'monochrome' ? 'text-neutral-400' : 'text-accent'
-                    }`}>
-                      {server.label}
-                    </span>
-                  </>
-                ) : t(lang, "selectServer")}
+                <>
+                  <span className="truncate text-sm font-semibold sm:text-base">{displayName(server.name)}</span>
+                  <span
+                    className={`mt-0.5 truncate text-xs font-medium leading-tight ${state.settings.theme === "monochrome" ? "text-neutral-400" : ""}`}
+                    style={
+                      state.settings.theme === "monochrome"
+                        ? undefined
+                        : {
+                            color:
+                              state.settings.theme === "light"
+                                ? "color-mix(in srgb, var(--accent) 78%, #1c2030)"
+                                : "var(--accent)",
+                          }
+                    }
+                  >
+                    {server.label}
+                  </span>
+                </>
+              ) : (
+                <span className="truncate text-sm font-semibold sm:text-base">{t(lang, "selectServer")}</span>
+              )}
             </span>
             <span className="ml-auto flex shrink-0 items-center gap-2.5">
               {server ? <span className={`ping ${pingTone(server.pingMs)}`}>{formatPing(server.pingMs)}</span> : null}
