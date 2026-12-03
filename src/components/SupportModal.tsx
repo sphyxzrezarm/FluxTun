@@ -42,7 +42,7 @@ export function SupportModal() {
           <motion.div
             role="dialog"
             aria-labelledby="support-title"
-            className="mx-4 w-full max-w-md rounded-2xl border border-white/15 bg-[#12151E]/95 p-5 shadow-2xl backdrop-blur-2xl"
+            className="mx-4 w-full max-w-md rounded-2xl border border-white/15 bg-[var(--panel)] p-5 shadow-2xl backdrop-blur-2xl"
             initial={{ opacity: 0, y: 16, scale: 0.97 }}
             animate={{ opacity: 1, y: 0, scale: 1 }}
             exit={{ opacity: 0, y: 12, scale: 0.98 }}

@@ -422,7 +422,7 @@ fn apply_user_config(db: &mut Database) -> bool {
         }
     }
     if let Some(theme) = text_field(&value, &["theme"]) {
-        if theme == "dark" || theme == "light" {
+        if matches!(theme, "dark" | "light" | "monochrome") {
             settings.theme = theme.to_string();
         }
     }
@@ -483,7 +483,13 @@ fn write_user_config(settings: &crate::models::Settings) -> Result<(), String> {
         "autostart": settings.autostart,
         "auto_connect": settings.auto_connect,
         "language": if settings.language == "en" { "en" } else { "ru" },
-        "theme": if settings.theme == "light" { "light" } else { "dark" },
+        "theme": if settings.theme == "monochrome" {
+            "monochrome"
+        } else if settings.theme == "light" {
+            "light"
+        } else {
+            "dark"
+        },
         "accent_color": settings.accent,
         "ping_method": settings.ping_method,
         "ping_url": settings.ping_url,

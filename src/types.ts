@@ -1,5 +1,5 @@
 export type Mode = "system" | "tun";
-export type Theme = "dark" | "light";
+export type Theme = "dark" | "light" | "monochrome";
 export type Accent = "violet" | "cyan" | "mint" | "rose" | "amber";
 export type Language = "ru" | "en";
 export type Tab = "home" | "servers" | "routing" | "logs" | "settings";

@@ -1103,7 +1103,7 @@ dependencies = [
 
 [[package]]
 name = "fluxtun-setup"
-version = "1.0.1"
+version = "1.0.2"
 dependencies = [
  "mslnk",
  "reqwest 0.12.28",

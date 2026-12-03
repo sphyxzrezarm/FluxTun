@@ -1,6 +1,7 @@
 import { create } from "zustand";
 import { api, onEvent } from "../lib/api";
 import { explain, t } from "../lib/i18n";
+import { readStoredTheme, writeStoredTheme } from "../lib/theme";
 import type { ExitInfo, ImportResult, Language, PingResult, SettingsPatch, SpeedSample, Tab, Traffic, UiState } from "../types";
 
 interface Toast {
@@ -12,7 +13,7 @@ interface Toast {
 const initial: UiState = {
   settings: {
     mode: "system",
-    theme: "dark",
+    theme: readStoredTheme() ?? "dark",
     accent: "violet",
     language: "ru",
     autostart: false,
@@ -48,7 +49,7 @@ const initial: UiState = {
     coreFound: false,
     activeCoreEngine: "",
   },
-  appVersion: "1.0.1",
+  appVersion: "1.0.2",
 };
 
 interface AppStore {
@@ -205,9 +206,16 @@ export const useApp = create<AppStore>((set, get) => ({
     try {
       const [state, logs] = await Promise.all([api.getState(), api.getLogs()]);
       if (state.connection.error?.includes("need_admin")) get().setAdmin(true);
+      const storedTheme = readStoredTheme();
+      const restored = storedTheme
+        ? { ...state, settings: { ...state.settings, theme: storedTheme } }
+        : state;
+      if (storedTheme && state.settings.theme !== storedTheme) {
+        void api.updateSettings({ theme: storedTheme }).catch(() => {});
+      }
       set({
         ready: true,
-        state,
+        state: restored,
         logs,
         traffic: state.connection.status === "connected" ? get().traffic : { up: 0, down: 0 },
       });
@@ -261,7 +269,10 @@ export const useApp = create<AppStore>((set, get) => ({
       set((store) => ({ pingingIds: store.pingingIds.filter((item) => item !== id) }));
     }
   }),
-  patchSettings: (patch) => guard(async () => { await api.updateSettings(patch); }),
+  patchSettings: (patch) => guard(async () => {
+    await api.updateSettings(patch);
+    if (patch.theme) writeStoredTheme(patch.theme);
+  }),
   refreshExit: async () => {
     try {
       const exitInfo = await api.exitInfo();

@@ -61,6 +61,7 @@ button {
   --faint: rgba(246, 247, 251, 0.38);
   --glass: rgba(255, 255, 255, 0.08);
   --glass-strong: rgba(18, 20, 32, 0.55);
+  --panel: rgba(18, 21, 30, 0.95);
   --stroke: rgba(255, 255, 255, 0.16);
   --shadow: 0 18px 40px rgba(0, 0, 0, 0.28);
   --accent: #8b7cff;
@@ -93,6 +94,7 @@ button {
   --faint: rgba(28, 32, 48, 0.4);
   --glass: rgba(255, 255, 255, 0.55);
   --glass-strong: rgba(255, 255, 255, 0.72);
+  --panel: rgba(255, 255, 255, 0.95);
   --stroke: rgba(15, 23, 42, 0.12);
   --shadow: 0 1px 2px 0 rgb(15 23 42 / 0.06);
   color-scheme: light;
@@ -1447,7 +1449,8 @@ button {
 .quick-refresh:disabled { opacity: 0.55; cursor: default; }
 .quick-grid {
   min-height: 0;
-  overflow: hidden;
+  overflow-x: hidden;
+  overflow-y: auto;
   display: grid;
   grid-template-columns: 1fr 1fr;
   gap: 10px;
@@ -1458,11 +1461,12 @@ button {
   align-items: center;
   gap: 10px;
   min-width: 0;
+  min-height: 54px;
   border-radius: 16px;
   border: 1px solid var(--stroke);
   background: var(--glass);
   backdrop-filter: blur(22px);
-  padding: 6px 10px;
+  padding: 10px 14px;
   text-align: left;
   overflow: hidden;
 }
@@ -1520,6 +1524,8 @@ button {
 
 .settings { display: grid; grid-template-columns: 1fr 1fr; align-content: start; }
 .settings > p { grid-column: 1 / -1; }
+.settings .theme-setting { grid-column: 1 / -1; }
+.seg { flex-wrap: wrap; }
 
 .qr-wrap { position: relative; flex: none; }
 .qr-btn {
@@ -1544,7 +1550,7 @@ button {
   display: flex;
   flex-direction: column;
   gap: 4px;
-  background: rgba(18, 21, 30, 0.95);
+  background: var(--panel);
   border: 1px solid rgba(255, 255, 255, 0.15);
   box-shadow: 0 25px 50px rgba(0, 0, 0, 0.45);
   backdrop-filter: blur(40px);
@@ -1595,7 +1601,7 @@ button {
   max-width: 220px;
   padding: 6px 10px;
   border-radius: 10px;
-  background: rgba(18, 21, 30, 0.95);
+  background: var(--panel);
   border: 1px solid rgba(255, 255, 255, 0.15);
   box-shadow: 0 16px 40px rgba(0, 0, 0, 0.35);
   backdrop-filter: blur(24px);
@@ -1688,7 +1694,7 @@ button {
   padding: 6px;
   list-style: none;
   border-radius: 14px;
-  background: rgba(18, 21, 30, 0.95);
+  background: var(--panel);
   border: 1px solid rgba(255, 255, 255, 0.15);
   box-shadow: 0 18px 40px rgba(0, 0, 0, 0.4);
   backdrop-filter: blur(24px);
@@ -1867,3 +1873,152 @@ button {
   0%, 100% { transform: scale(0.96); opacity: 0.45; }
   50% { transform: scale(1.06); opacity: 0.75; }
 }
+
+/* ==========================================================================
+   Monochrome (black & white) theme: pure black window, graphite cards,
+   silver/white controls. No colored gradients or glows anywhere.
+   ========================================================================== */
+.shell[data-theme="monochrome"] {
+  --text: #f4f4f5;
+  --muted: rgba(244, 244, 245, 0.62);
+  --faint: rgba(244, 244, 245, 0.38);
+  --glass: rgba(255, 255, 255, 0.04);
+  --glass-strong: rgba(8, 8, 8, 0.88);
+  --panel: rgba(6, 6, 6, 0.97);
+  --stroke: rgba(255, 255, 255, 0.15);
+  --shadow: 0 18px 40px rgba(0, 0, 0, 0.55);
+  --accent: #ffffff;
+  --accent-2: #d4d4d4;
+  --good: #ffffff;
+  --mid: #d6d6d6;
+  --slow: #a8a8a8;
+  --bad: #8f8f8f;
+  color-scheme: dark;
+  background-color: #050505;
+  background-image: none;
+}
+
+.shell[data-theme="monochrome"] .dialog-backdrop { background: rgba(0, 0, 0, 0.6); }
+.shell[data-theme="monochrome"] .sheet-backdrop { background: rgba(0, 0, 0, 0.5); }
+
+/* status indicator stays readable on pure black */
+.shell[data-theme="monochrome"] .status-dot.on {
+  background: #ffffff;
+  box-shadow: 0 0 0 4px rgba(255, 255, 255, 0.18);
+}
+.shell[data-theme="monochrome"] .status-dot.busy {
+  background: #c9c9c9;
+  box-shadow: 0 0 0 4px rgba(255, 255, 255, 0.12);
+}
+.shell[data-theme="monochrome"] .status-dot.bad {
+  background: #8f8f8f;
+  box-shadow: 0 0 0 4px rgba(255, 255, 255, 0.1);
+}
+.shell[data-theme="monochrome"] .side-status-dot.on {
+  background: #ffffff;
+  box-shadow: 0 0 8px rgba(255, 255, 255, 0.7);
+}
+
+/* ping digits: silver ladder, never colored */
+.shell[data-theme="monochrome"] .ping.good { color: #ffffff; }
+.shell[data-theme="monochrome"] .ping.mid { color: #d6d6d6; }
+.shell[data-theme="monochrome"] .ping.slow { color: #a8a8a8; }
+.shell[data-theme="monochrome"] .ping.bad { color: #8f8f8f; }
+
+/* active controls: white fill with black label */
+.shell[data-theme="monochrome"] .mode-switch button.active {
+  color: #000000;
+  background: #ffffff;
+  box-shadow: none;
+}
+.shell[data-theme="monochrome"] .primary {
+  color: #000000;
+  background: #ffffff;
+}
+.shell[data-theme="monochrome"] .seg button.active { outline-color: #ffffff; }
+.shell[data-theme="monochrome"] .switch.on .knob {
+  background: #ffffff;
+  border-color: rgba(255, 255, 255, 0.7);
+}
+.shell[data-theme="monochrome"] .switch.on .knob i { background: #050505; }
+.shell[data-theme="monochrome"] .side-nav button.active { background: rgba(255, 255, 255, 0.12); }
+.shell[data-theme="monochrome"] .side-nav button.active::before { background: #ffffff; }
+.shell[data-theme="monochrome"] .side-nav em { background: rgba(255, 255, 255, 0.16); }
+
+/* neutral hover states (no accent tint) */
+.shell[data-theme="monochrome"] .import-btn:hover,
+.shell[data-theme="monochrome"] .ghost-btn:hover,
+.shell[data-theme="monochrome"] .text-btn:hover,
+.shell[data-theme="monochrome"] .support-btn:hover,
+.shell[data-theme="monochrome"] .sq-btn:hover,
+.shell[data-theme="monochrome"] .quick-refresh:hover {
+  background: rgba(255, 255, 255, 0.14);
+  color: var(--text);
+}
+
+/* connect orb and power button in pure white/silver */
+.shell[data-theme="monochrome"] .orb {
+  background: rgba(255, 255, 255, 0.55);
+  opacity: 0.22;
+}
+.shell[data-theme="monochrome"] .orb.on {
+  background: #ffffff;
+  opacity: 0.5;
+}
+.shell[data-theme="monochrome"] .connect-btn {
+  color: #000000;
+  border-color: rgba(255, 255, 255, 0.75);
+  background:
+    radial-gradient(circle at 32% 28%, rgba(255, 255, 255, 0.9), transparent 34%),
+    linear-gradient(160deg, #ffffff, #c8c8c8);
+  box-shadow:
+    0 12px 28px rgba(0, 0, 0, 0.45),
+    0 0 0 8px rgba(255, 255, 255, 0.08),
+    0 0 36px rgba(255, 255, 255, 0.16);
+}
+.shell[data-theme="monochrome"] .connect-btn.on {
+  border-color: rgba(255, 255, 255, 0.9);
+  background:
+    radial-gradient(circle at 32% 28%, rgba(255, 255, 255, 0.85), transparent 36%),
+    linear-gradient(160deg, #ffffff, #dcdcdc);
+  box-shadow:
+    0 12px 28px rgba(0, 0, 0, 0.45),
+    0 0 0 8px rgba(255, 255, 255, 0.12),
+    0 0 35px rgba(255, 255, 255, 0.3);
+}
+.shell[data-theme="monochrome"] .ring { border-color: rgba(0, 0, 0, 0.55); }
+.shell[data-theme="monochrome"] .pulse-ring { border-color: #ffffff; }
+
+/* speed cards and sparklines in silver */
+.shell[data-theme="monochrome"] .speed-card.down,
+.shell[data-theme="monochrome"] .speed-card.up { color: #ffffff; }
+.shell[data-theme="monochrome"] .speed-card.down .speed-meta svg,
+.shell[data-theme="monochrome"] .speed-card.up .speed-meta svg { color: #e5e5e5; }
+.shell[data-theme="monochrome"] .spark stop { stop-color: #ffffff; }
+.shell[data-theme="monochrome"] .tele-stats .copyable:hover b { color: #ffffff; }
+
+/* badges, quotas, logs, toasts */
+.shell[data-theme="monochrome"] .core-engine-badge.xray {
+  color: #e4e4e7;
+  border-color: rgba(255, 255, 255, 0.35);
+}
+.shell[data-theme="monochrome"] .quota-bar i { background: linear-gradient(90deg, #ffffff, #a3a3a3); }
+.shell[data-theme="monochrome"] .quota-bar.warn i { background: linear-gradient(90deg, #d4d4d4, #8f8f8f); }
+.shell[data-theme="monochrome"] .provider-quota-line .warn,
+.shell[data-theme="monochrome"] .expire.warn { color: #d4d4d4; }
+.shell[data-theme="monochrome"] .logs .bad { color: #e4e4e7; }
+.shell[data-theme="monochrome"] .logs .warn { color: #a1a1aa; }
+.shell[data-theme="monochrome"] .toast.error {
+  border-color: rgba(255, 255, 255, 0.55);
+  color: #f4f4f5;
+  background: rgba(255, 255, 255, 0.08);
+}
+.shell[data-theme="monochrome"] .text-emerald-400 { color: #ffffff; }
+
+/* accent swatches render as gray scale, window controls stay neutral */
+.shell[data-theme="monochrome"] .swatch {
+  filter: grayscale(1);
+  --tw-ring-offset-color: #050505;
+}
+.shell[data-theme="monochrome"] .swatch svg { color: #050505; }
+.shell[data-theme="monochrome"] .win-btn.close:hover { background: #ffffff; color: #000000; }

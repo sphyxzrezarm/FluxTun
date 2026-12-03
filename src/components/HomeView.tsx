@@ -196,37 +196,29 @@ export function HomeView() {
   );
 }
 
-function isServiceNode(server: ServerView): boolean {
-  const host = server.server.trim().toLowerCase();
-  if (!host.includes(".")) return true;
-  const name = displayName(server.name).toLowerCase();
-  return ["обычные сервера", "только при глушилках", "разделитель", "separator"].some((mark) => name.includes(mark));
-}
-
-function isPreferred(server: ServerView): boolean {
-  const label = server.label.toLowerCase();
-  const protocol = server.protocol.toLowerCase();
-  if (protocol === "hysteria2" || label.includes("hysteria")) return true;
-  if (label.includes("reality")) return true;
-  if (label.includes("grpc") && (protocol === "vless" || label.includes("vless"))) return true;
-  if (label.includes("ws") && (protocol === "vless" || label.includes("vless"))) return true;
-  return false;
+/** Unique key: display name plus the `server:server_port` address. */
+function quickKey(server: ServerView): string {
+  return `${displayName(server.name)}|${server.server.trim().toLowerCase()}:${server.port}`;
 }
 
 function quickPick(servers: ServerView[]): ServerView[] {
-  const live = servers.filter((item) => !item.info && !item.isDivider);
-  const normal = live.filter((item) => !isServiceNode(item));
-  const pool = normal.length > 0 ? normal : live;
+  const seen = new Set<string>();
+  const unique: ServerView[] = [];
+  for (const item of servers) {
+    if (item.info || item.isDivider) continue;
+    const key = quickKey(item);
+    if (seen.has(key)) continue;
+    seen.add(key);
+    unique.push(item);
+  }
   const byPing = (left: ServerView, right: ServerView) => {
-    const rank = Number(isPreferred(right)) - Number(isPreferred(left));
-    if (rank !== 0) return rank;
-    return (left.pingMs ?? 0) - (right.pingMs ?? 0);
+    const leftLive = (left.pingMs ?? 0) > 0;
+    const rightLive = (right.pingMs ?? 0) > 0;
+    if (leftLive !== rightLive) return leftLive ? -1 : 1;
+    if (leftLive && rightLive) return (left.pingMs ?? 0) - (right.pingMs ?? 0);
+    return 0;
   };
-  const tested = pool.filter((item) => (item.pingMs ?? 0) > 0).sort(byPing);
-  const fresh = pool.filter((item) => item.pingMs == null).sort(byPing);
-  const failed = pool.filter((item) => item.pingMs != null && item.pingMs <= 0);
-  const service = normal.length > 0 ? live.filter(isServiceNode) : [];
-  return [...tested, ...fresh, ...failed, ...service].slice(0, 4);
+  return unique.sort(byPing).slice(0, 4);
 }
 
 function QuickRow({
@@ -244,7 +236,7 @@ function QuickRow({
 }) {
   return (
     <button
-      className={selected ? "quick-row glass selected min-w-0" : "quick-row glass min-w-0"}
+      className={selected ? "quick-row glass selected min-h-[54px] min-w-0 py-2.5 px-3.5" : "quick-row glass min-h-[54px] min-w-0 py-2.5 px-3.5"}
       onClick={onSelect}
       onContextMenu={(event) => {
         event.preventDefault();

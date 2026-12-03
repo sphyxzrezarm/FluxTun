@@ -66,12 +66,12 @@ export function SettingsView() {
           <Switch label={t(lang, "bypassRu")} on={settings.bypassRu} onChange={(bypassRu) => void patch({ bypassRu })} />
           <button className="text-btn mt-2" onClick={() => setTab("routing")}>{t(lang, "openRouting")}</button>
         </section>
-        <section className="setting glass">
+        <section className="setting glass theme-setting">
           <div className="mb-2 text-sm" style={{ color: "var(--muted)" }}>{t(lang, "theme")}</div>
           <div className="seg">
-            {(["dark", "light"] as Theme[]).map((theme) => (
+            {(["dark", "light", "monochrome"] as Theme[]).map((theme) => (
               <button key={theme} className={settings.theme === theme ? "active" : ""} onClick={() => void patch({ theme })}>
-                {theme === "dark" ? t(lang, "themeDark") : t(lang, "themeLight")}
+                {theme === "dark" ? t(lang, "themeDark") : theme === "light" ? t(lang, "themeLight") : t(lang, "themeMono")}
               </button>
             ))}
           </div>

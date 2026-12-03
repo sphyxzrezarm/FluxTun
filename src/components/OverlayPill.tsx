@@ -4,7 +4,8 @@ import { AnimatePresence, motion } from "framer-motion";
 import { api, invoke, onEvent } from "../lib/api";
 import { formatRate } from "../lib/format";
 import { t } from "../lib/i18n";
-import type { Language } from "../types";
+import { readStoredTheme } from "../lib/theme";
+import type { Language, Theme } from "../types";
 import { CountryFlag } from "./CountryFlag";
 
 type VpnTelemetry = {
@@ -30,7 +31,19 @@ export function OverlayPill() {
   });
   const [isHovered, setIsHovered] = useState(false);
   const [busy, setBusy] = useState(false);
+  const [theme, setTheme] = useState<Theme>(() => readStoredTheme() ?? "dark");
   const lang: Language = data.language === "en" ? "en" : "ru";
+  const mono = theme === "monochrome";
+
+  useEffect(() => {
+    const sync = () => setTheme(readStoredTheme() ?? "dark");
+    window.addEventListener("storage", sync);
+    const timer = window.setInterval(sync, 2000);
+    return () => {
+      window.removeEventListener("storage", sync);
+      window.clearInterval(timer);
+    };
+  }, []);
 
   useEffect(() => {
     let stop = () => {};
@@ -69,7 +82,9 @@ export function OverlayPill() {
   return (
     <div className="pointer-events-none flex h-full w-full items-start justify-end bg-transparent px-2 pt-2">
       <motion.div
-        className="pointer-events-auto w-max max-w-full border border-white/15 bg-[#0F1219]/85 px-3 py-2 text-xs text-white shadow-[0_8px_32px_rgba(0,0,0,0.6)] backdrop-blur-xl select-none"
+        className={`pointer-events-auto w-max max-w-full border select-none shadow-[0_8px_32px_rgba(0,0,0,0.6)] backdrop-blur-xl px-3 py-2 text-xs text-white ${
+          mono ? "border-white/15 bg-[#050505]/95" : "border-white/15 bg-[#0F1219]/85"
+        }`}
         initial={{ opacity: 0, y: -8, scale: 0.97, borderRadius: 20 }}
         animate={{
           opacity: 1,
@@ -83,7 +98,15 @@ export function OverlayPill() {
       >
         <div className="flex h-10 items-center gap-2 whitespace-nowrap">
           <span className="flex shrink-0 items-center gap-1.5">
-            <i className={`h-2 w-2 shrink-0 rounded-full ${data.connected ? "bg-emerald-400 shadow-[0_0_8px_#34d399]" : "bg-slate-400"}`} />
+            <i
+              className={`h-2 w-2 shrink-0 rounded-full ${
+                data.connected
+                  ? mono
+                    ? "bg-white shadow-[0_0_8px_rgba(255,255,255,0.75)]"
+                    : "bg-emerald-400 shadow-[0_0_8px_#34d399]"
+                  : "bg-slate-400"
+              }`}
+            />
             <span className="shrink-0">{data.connected ? t(lang, "overlayOn") : t(lang, "overlayOff")}</span>
           </span>
           <span className="shrink-0 tabular-nums text-white/90">↓ {formatRate(data.downloadSpeed)}</span>
@@ -106,7 +129,9 @@ export function OverlayPill() {
               <div className="mt-2 grid w-full grid-cols-2 gap-1.5 border-t border-white/10 pt-2">
                 <button
                   type="button"
-                  className="h-7 rounded-xl border border-white/15 bg-white/10 px-2 text-[11px] text-white"
+                  className={`h-7 rounded-xl border px-2 text-[11px] ${
+                    mono ? "border-white bg-white text-black" : "border-white/15 bg-white/10 text-white"
+                  }`}
                   disabled={busy}
                   onClick={() => void toggleVpn()}
                 >
@@ -114,7 +139,9 @@ export function OverlayPill() {
                 </button>
                 <button
                   type="button"
-                  className="h-7 rounded-xl border border-white/15 bg-white/10 px-2 text-[11px] text-white"
+                  className={`h-7 rounded-xl border px-2 text-[11px] ${
+                    mono ? "border-white/70 bg-white/15 text-white" : "border-white/15 bg-white/10 text-white"
+                  }`}
                   onClick={() => void hide()}
                 >
                   {t(lang, "overlayHide")}
