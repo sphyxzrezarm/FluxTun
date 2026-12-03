@@ -87,7 +87,16 @@ export function HomeView() {
           >
             <CountryFlag code={server ? server.flag : ""} className="shrink-0" />
             <span className="server-copy min-w-0 truncate font-semibold">
-              {server ? `${displayName(server.name)} • ${server.label}` : t(lang, "selectServer")}
+              {server ? (
+                  <>                    
+                    <span>{displayName(server.name)}</span>
+                    <span className={`text-xs font-medium leading-tight mt-0.5 truncate ${
+                      state.settings.theme === 'monochrome' ? 'text-neutral-400' : 'text-accent'
+                    }`}>
+                      {server.label}
+                    </span>
+                  </>
+                ) : t(lang, "selectServer")}
             </span>
             <span className="ml-auto flex shrink-0 items-center gap-2.5">
               {server ? <span className={`ping ${pingTone(server.pingMs)}`}>{formatPing(server.pingMs)}</span> : null}

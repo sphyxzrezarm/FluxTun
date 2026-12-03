@@ -1,4 +1,5 @@
-import { useEffect, useState } from "react";
+import { useEffect, useState } from 'react';
+import { emit, listen } from '@tauri-apps/api/event';
 import { AnimatePresence, motion } from "framer-motion";
 
 import { api, invoke, onEvent } from "../lib/api";
@@ -31,19 +32,40 @@ export function OverlayPill() {
   });
   const [isHovered, setIsHovered] = useState(false);
   const [busy, setBusy] = useState(false);
-  const [theme, setTheme] = useState<Theme>(() => readStoredTheme() ?? "dark");
+  const [theme, setTheme] = useState<Theme>(() => {
+  const storedTheme = readStoredTheme();
+  const initialTheme = storedTheme ? storedTheme : 'dark';
+  emit('theme-changed', initialTheme);
+  return initialTheme;
+});
   const lang: Language = data.language === "en" ? "en" : "ru";
   const mono = theme === "monochrome";
 
   useEffect(() => {
-    const sync = () => setTheme(readStoredTheme() ?? "dark");
-    window.addEventListener("storage", sync);
-    const timer = window.setInterval(sync, 2000);
-    return () => {
-      window.removeEventListener("storage", sync);
-      window.clearInterval(timer);
-    };
-  }, []);
+  const sync = () => {
+    const newTheme = readStoredTheme() || 'dark';
+    setTheme(newTheme);
+    emit('theme-changed', newTheme);
+  };
+  window.addEventListener('storage', sync);
+  const timer = window.setInterval(sync, 2000);
+  return () => {
+    window.removeEventListener('storage', sync);
+    window.clearInterval(timer);
+  };
+}, []);
+
+useEffect(() => {
+  let unlisten: (() => void) | undefined;
+  listen<Theme>('theme-changed', (event) => {
+    setTheme(event.payload);
+  }).then((fn) => {
+    unlisten = fn;
+  });
+  return () => {
+    if (unlisten) unlisten();
+  };
+}, []);
 
   useEffect(() => {
     let stop = () => {};
@@ -129,8 +151,10 @@ export function OverlayPill() {
               <div className="mt-2 grid w-full grid-cols-2 gap-1.5 border-t border-white/10 pt-2">
                 <button
                   type="button"
-                  className={`h-7 rounded-xl border px-2 text-[11px] ${
-                    mono ? "border-white bg-white text-black" : "border-white/15 bg-white/10 text-white"
+                  className={`h-7 rounded-xl border px-2 text-[11px] font-semibold ${
+                    mono
+                      ? 'border-white/40 bg-white/15 text-white hover:bg-white/25'
+                      : (theme === 'light' ? 'border-rose-500/30 bg-rose-500/15 text-rose-700 hover:bg-rose-500/25' : 'border-white/15 bg-white/10 text-white hover:bg-white/20')
                   }`}
                   disabled={busy}
                   onClick={() => void toggleVpn()}
@@ -140,7 +164,9 @@ export function OverlayPill() {
                 <button
                   type="button"
                   className={`h-7 rounded-xl border px-2 text-[11px] ${
-                    mono ? "border-white/70 bg-white/15 text-white" : "border-white/15 bg-white/10 text-white"
+                    mono
+                      ? 'border-white/40 bg-white/15 text-white hover:bg-white/25'
+                      : (theme === 'light' ? 'border-slate-900/15 bg-slate-900/[0.06] text-slate-800 hover:bg-slate-900/[0.12]' : 'border-white/15 bg-white/10 text-white hover:bg-white/20')
                   }`}
                   onClick={() => void hide()}
                 >

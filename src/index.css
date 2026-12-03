@@ -45,10 +45,12 @@ body.browser-preview #root {
   box-shadow: 0 30px 80px rgba(0, 0, 0, 0.45);
 }
 
-button,
-input {
-  font: inherit;
-  color: inherit;
+@layer base {
+  button,
+  input {
+    font: inherit;
+    color: inherit;
+  }
 }
 
 button {
