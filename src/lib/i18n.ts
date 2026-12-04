@@ -195,6 +195,17 @@ const ru = {
   allowInsecure: "Разрешить небезопасное подключение",
   invalidJson: "Некорректный JSON",
   invalidConfig: "Заполните необходимые поля",
+  updatesTitle: "Обновления",
+  versionLabel: "Версия",
+  checkUpdates: "Проверить обновления",
+  checkingUpdates: "Проверка…",
+  updateCurrent: "Установлена актуальная версия",
+  updateAvailable: "Доступно обновление",
+  updateDownload: "Скачать и установить",
+  updateDownloading: "Загрузка обновления…",
+  updateError: "Не удалось проверить обновления",
+  updateNotes: "Что нового",
+  updateRestarting: "Установщик запускается, приложение закроется",
 } as const;
 
 const en: Record<keyof typeof ru, string> = {
@@ -392,6 +403,17 @@ const en: Record<keyof typeof ru, string> = {
   allowInsecure: "Allow insecure connection",
   invalidJson: "Invalid JSON",
   invalidConfig: "Fill in the required fields",
+  updatesTitle: "Updates",
+  versionLabel: "Version",
+  checkUpdates: "Check for updates",
+  checkingUpdates: "Checking…",
+  updateCurrent: "You have the latest version",
+  updateAvailable: "Update available",
+  updateDownload: "Download and install",
+  updateDownloading: "Downloading update…",
+  updateError: "Could not check for updates",
+  updateNotes: "What's new",
+  updateRestarting: "The installer is starting, the app will close",
 };
 
 export type Key = keyof typeof ru;

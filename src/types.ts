@@ -99,6 +99,20 @@ export interface ImportConfigurationPayload {
   allowInsecure: boolean;
 }
 
+export interface UpdateInfo {
+  currentVersion: string;
+  latestVersion: string;
+  tagName: string;
+  body: string;
+  downloadUrl: string | null;
+  available: boolean;
+}
+
+export interface UpdateProgress {
+  downloaded: number;
+  total: number;
+}
+
 export interface Traffic {
   up: number;
   down: number;

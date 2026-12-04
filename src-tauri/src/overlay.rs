@@ -31,7 +31,6 @@ static HOTKEY: Mutex<String> = Mutex::new(String::new());
 static HOOK_THREAD: AtomicU32 = AtomicU32::new(0);
 static LATCHED_VK: AtomicU32 = AtomicU32::new(0);
 static MOD_STATE: AtomicU32 = AtomicU32::new(0);
-static SWALLOW_ALT: AtomicBool = AtomicBool::new(false);
 static RECORDING: AtomicBool = AtomicBool::new(false);
 static LOOKUP: AtomicBool = AtomicBool::new(false);
 static EXIT: Mutex<ExitCache> = Mutex::new(ExitCache { ip: String::new(), code: String::new(), at: None });
@@ -286,24 +285,62 @@ async fn lookup_exit(port: u16) -> Option<(String, String)> {
 pub fn place_top_right(window: &tauri::WebviewWindow) {
     const WIDTH: f64 = 440.0;
     const HEIGHT: f64 = 120.0;
-    const MARGIN: f64 = 16.0;
     let _ = window.set_size(tauri::LogicalSize::new(WIDTH, HEIGHT));
+    if let Some(position) = top_right_position(window) {
+        let _ = window.set_position(position);
+    }
+}
+
+fn top_right_position(window: &tauri::WebviewWindow) -> Option<tauri::PhysicalPosition<i32>> {
+    const WIDTH: f64 = 440.0;
+    const MARGIN: f64 = 16.0;
     let monitor = window
         .primary_monitor()
         .ok()
         .flatten()
-        .or_else(|| window.current_monitor().ok().flatten());
-    let Some(monitor) = monitor else {
-        return;
-    };
+        .or_else(|| window.current_monitor().ok().flatten())?;
     let origin = monitor.position();
     let area = monitor.size();
     let scale = monitor.scale_factor();
     let width = (WIDTH * scale).round() as i32;
     let margin = (MARGIN * scale).round() as i32;
-    let x = origin.x + area.width as i32 - width - margin;
-    let y = origin.y + margin;
-    let _ = window.set_position(tauri::PhysicalPosition::new(x, y));
+    Some(tauri::PhysicalPosition::new(
+        origin.x + area.width as i32 - width - margin,
+        origin.y + margin,
+    ))
+}
+
+/// Shows the overlay and keeps it on top without stealing focus from the active window.
+pub fn show_no_activate(window: &tauri::WebviewWindow) {
+    #[cfg(windows)]
+    {
+        const SW_SHOWNOACTIVATE: i32 = 4;
+        const SWP_NOSIZE: u32 = 0x0001;
+        const SWP_NOMOVE: u32 = 0x0002;
+        const SWP_NOACTIVATE: u32 = 0x0010;
+        const SWP_SHOWWINDOW: u32 = 0x0040;
+        let Ok(hwnd) = window.hwnd() else {
+            return;
+        };
+        let position = top_right_position(window);
+        let mut flags = SWP_NOSIZE | SWP_NOACTIVATE | SWP_SHOWWINDOW;
+        let (x, y) = match position {
+            Some(position) => (position.x, position.y),
+            None => {
+                flags |= SWP_NOMOVE;
+                (0, 0)
+            }
+        };
+        let topmost = -1isize as *mut std::ffi::c_void;
+        unsafe {
+            ShowWindow(hwnd.0, SW_SHOWNOACTIVATE);
+            SetWindowPos(hwnd.0, topmost, x, y, 0, 0, flags);
+        }
+    }
+    #[cfg(not(windows))]
+    {
+        let _ = window.show();
+    }
 }
 
 fn apply_visibility(app: &AppHandle, enabled: bool) {
@@ -312,7 +349,7 @@ fn apply_visibility(app: &AppHandle, enabled: bool) {
     };
     if enabled {
         place_top_right(&window);
-        let _ = window.show();
+        show_no_activate(&window);
     } else {
         let _ = window.hide();
         force_os_hide(&window);
@@ -358,7 +395,9 @@ fn spawn_hotkey_thread() {
             if msg.message == WM_APP {
                 let app = HOTKEY_APP.lock().ok().and_then(|slot| slot.clone());
                 if let Some(app) = app {
-                    toggle(&app);
+                    tauri::async_runtime::spawn(async move {
+                        toggle(&app);
+                    });
                 }
                 continue;
             }
@@ -385,28 +424,17 @@ unsafe extern "system" fn keyboard_proc(code: i32, wparam: usize, lparam: isize)
                 MOD_STATE.fetch_and(!bit, Ordering::Release);
             }
         }
-        if down && hotkey_matches(event.vk_code, event.flags) {
-            if RECORDING.load(Ordering::Acquire) {
-                return CallNextHookEx(std::ptr::null_mut(), code, wparam, lparam);
-            }
+        if down && !RECORDING.load(Ordering::Acquire) && hotkey_matches(event.vk_code, event.flags) {
             let repeat = LATCHED_VK.swap(event.vk_code, Ordering::AcqRel) == event.vk_code;
             if !repeat {
-                let spec = HOTKEY.lock().ok().map(|slot| slot.clone()).unwrap_or_default();
-                if parse_hotkey(if spec.is_empty() { "Alt+V" } else { spec.as_str() }).is_some_and(|(mods, _)| mods & MOD_ALT != 0) {
-                    SWALLOW_ALT.store(true, Ordering::Release);
-                }
                 let thread = HOOK_THREAD.load(Ordering::Acquire);
                 if thread != 0 {
                     PostThreadMessageW(thread, WM_APP, 0, 0);
                 }
             }
-            return 1;
         }
         if up && LATCHED_VK.load(Ordering::Acquire) == event.vk_code {
             LATCHED_VK.store(0, Ordering::Release);
-        }
-        if up && (event.vk_code == VK_MENU as u32 || event.vk_code == 0xA4 || event.vk_code == 0xA5) && SWALLOW_ALT.swap(false, Ordering::AcqRel) {
-            return 1;
         }
     }
     CallNextHookEx(std::ptr::null_mut(), code, wparam, lparam)
@@ -519,6 +547,15 @@ extern "system" {
     fn GetAsyncKeyState(vk: i32) -> i16;
     fn PostThreadMessageW(thread: u32, msg: u32, wparam: usize, lparam: isize) -> i32;
     fn ShowWindow(hwnd: *mut std::ffi::c_void, cmd: i32) -> i32;
+    fn SetWindowPos(
+        hwnd: *mut std::ffi::c_void,
+        insert_after: *mut std::ffi::c_void,
+        x: i32,
+        y: i32,
+        cx: i32,
+        cy: i32,
+        flags: u32,
+    ) -> i32;
 }
 
 #[cfg(windows)]

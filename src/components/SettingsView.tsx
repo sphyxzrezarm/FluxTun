@@ -1,13 +1,13 @@
 import { useEffect, useState } from "react";
 import { emit } from "@tauri-apps/api/event";
 import { Check } from "lucide-react";
-import { invoke } from "../lib/api";
+import { invoke, onEvent } from "../lib/api";
 import { writeStoredTheme } from "../lib/theme";
 import { GlassSelect } from "./GlassSelect";
 import { Switch } from "./Switch";
 import { t } from "../lib/i18n";
 import { useApp } from "../store/useApp";
-import type { Accent, Language, Settings, Theme } from "../types";
+import type { Accent, Language, Settings, Theme, UpdateInfo, UpdateProgress } from "../types";
 
 const accents: Array<{ id: Accent; color: string }> = [
   { id: "violet", color: "#8b7cff" },
@@ -22,7 +22,50 @@ export function SettingsView() {
   const patch = useApp((store) => store.patchSettings);
   const setTab = useApp((store) => store.setTab);
   const connection = useApp((store) => store.state.connection);
+  const appVersion = useApp((store) => store.state.appVersion);
+  const [update, setUpdate] = useState<UpdateInfo | null>(null);
+  const [updateState, setUpdateState] = useState<"idle" | "checking" | "current" | "available" | "error">("idle");
+  const [installing, setInstalling] = useState(false);
+  const [progress, setProgress] = useState<UpdateProgress | null>(null);
   const lang = settings.language;
+
+  useEffect(() => {
+    let dispose = () => {};
+    void onEvent<UpdateProgress>("update-progress", (payload) => setProgress(payload)).then((done) => {
+      dispose = done;
+    });
+    return () => dispose();
+  }, []);
+
+  const checkUpdates = async () => {
+    setUpdateState("checking");
+    setUpdate(null);
+    setProgress(null);
+    try {
+      const info = await invoke<UpdateInfo>("check_update");
+      setUpdate(info);
+      setUpdateState(info.available ? "available" : "current");
+    } catch {
+      setUpdateState("error");
+    }
+  };
+
+  const installUpdate = async () => {
+    if (!update?.downloadUrl) return;
+    setInstalling(true);
+    try {
+      await invoke("install_update", { url: update.downloadUrl });
+    } catch {
+      setInstalling(false);
+      setUpdateState("error");
+    }
+  };
+
+  const percent = progress && progress.total > 0 ? Math.min(100, Math.round((progress.downloaded / progress.total) * 100)) : null;
+  const downloadedMb = progress ? (progress.downloaded / 1048576).toFixed(1) : "0";
+  const totalMb = progress && progress.total > 0 ? (progress.total / 1048576).toFixed(1) : null;
+  const finished = progress !== null && progress.total > 0 && progress.downloaded >= progress.total;
+
   return (
     <div className="flex h-full min-h-0 flex-col">
       <div className="px-4 pb-2 text-lg font-semibold">{t(lang, "settings")}</div>
@@ -155,6 +198,70 @@ export function SettingsView() {
               </button>
             ))}
           </div>
+        </section>
+        <section className="setting glass update-setting">
+          <div className="flex items-start justify-between gap-3">
+            <div>
+              <div className="text-sm font-medium">{t(lang, "updatesTitle")}</div>
+              <div className="mt-1 text-xs" style={{ color: "var(--muted)" }}>
+                {t(lang, "versionLabel")} v{appVersion}
+              </div>
+            </div>
+            <button
+              type="button"
+              className="text-btn"
+              disabled={updateState === "checking" || installing}
+              onClick={() => void checkUpdates()}
+            >
+              {updateState === "checking" ? t(lang, "checkingUpdates") : t(lang, "checkUpdates")}
+            </button>
+          </div>
+          {updateState === "current" ? (
+            <p style={{ color: "var(--good)" }}>
+              {t(lang, "updateCurrent")} (v{appVersion})
+            </p>
+          ) : null}
+          {updateState === "error" ? (
+            <p style={{ color: "var(--bad)" }}>{t(lang, "updateError")}</p>
+          ) : null}
+          {updateState === "available" && update ? (
+            <div className="update-card">
+              <div className="flex items-center justify-between gap-3">
+                <span className="text-sm font-medium">
+                  {t(lang, "updateAvailable")}: v{update.latestVersion}
+                </span>
+                <span className="text-xs" style={{ color: "var(--muted)" }}>
+                  {update.tagName}
+                </span>
+              </div>
+              {update.body ? (
+                <>
+                  <div className="mt-3 text-xs" style={{ color: "var(--muted)" }}>{t(lang, "updateNotes")}</div>
+                  <div className="update-notes">{update.body}</div>
+                </>
+              ) : null}
+              <button
+                type="button"
+                className="text-btn mt-3"
+                disabled={installing}
+                onClick={() => void installUpdate()}
+              >
+                {installing ? t(lang, "updateDownloading") : t(lang, "updateDownload")}
+              </button>
+              {installing ? (
+                <div className="mt-3">
+                  <div className="update-progress">
+                    <i style={{ width: percent !== null ? `${percent}%` : "15%" }} />
+                  </div>
+                  <p className="mt-2 text-xs" style={{ color: "var(--muted)" }}>
+                    {finished
+                      ? t(lang, "updateRestarting")
+                      : `${downloadedMb}${totalMb ? ` / ${totalMb}` : ""} MB${percent !== null ? ` · ${percent}%` : ""}`}
+                  </p>
+                </div>
+              ) : null}
+            </div>
+          ) : null}
         </section>
         <p className="px-1 text-xs" style={{ color: "var(--faint)" }}>
           {connection.isAdmin ? t(lang, "adminOn") : t(lang, "adminOff")}

@@ -666,6 +666,179 @@ async fn update_settings(app: AppHandle, patch: SettingsPatch) -> Result<UiState
 
 #[derive(serde::Serialize)]
 #[serde(rename_all = "camelCase")]
+struct UpdateInfo {
+    current_version: String,
+    latest_version: String,
+    tag_name: String,
+    body: String,
+    download_url: Option<String>,
+    available: bool,
+}
+
+#[derive(Clone, serde::Serialize)]
+#[serde(rename_all = "camelCase")]
+struct UpdateProgress {
+    downloaded: u64,
+    total: u64,
+}
+
+const RELEASES_API: &str = "https://api.github.com/repos/sphyxzrezarm/FluxTun/releases?per_page=10";
+const UPDATE_LIMIT: u64 = 512 * 1024 * 1024;
+
+fn version_is_newer(latest: &str, current: &str) -> bool {
+    let parse = |value: &str| -> Vec<u64> {
+        value
+            .trim_start_matches(|ch: char| ch == 'v' || ch == 'V')
+            .split(|ch: char| !ch.is_ascii_digit())
+            .filter(|part| !part.is_empty())
+            .take(3)
+            .map(|part| part.parse().unwrap_or(0))
+            .collect()
+    };
+    let latest = parse(latest);
+    let current = parse(current);
+    for index in 0..3 {
+        let left = latest.get(index).copied().unwrap_or(0);
+        let right = current.get(index).copied().unwrap_or(0);
+        if left != right {
+            return left > right;
+        }
+    }
+    false
+}
+
+#[tauri::command]
+async fn check_update(app: AppHandle) -> Result<UpdateInfo, String> {
+    let lang = current_lang(&app);
+    let client = reqwest::Client::builder()
+        .user_agent("FluxTun")
+        .timeout(Duration::from_secs(15))
+        .build()
+        .map_err(|error| error.to_string())?;
+    let releases: serde_json::Value = client
+        .get(RELEASES_API)
+        .header("Accept", "application/vnd.github+json")
+        .send()
+        .await
+        .map_err(|error| error.to_string())?
+        .error_for_status()
+        .map_err(|error| error.to_string())?
+        .json()
+        .await
+        .map_err(|error| error.to_string())?;
+    let list = releases
+        .as_array()
+        .ok_or_else(|| text(&lang, "Некорректный ответ GitHub", "Invalid GitHub response"))?;
+    let release = list
+        .iter()
+        .find(|item| item.get("draft").and_then(|value| value.as_bool()) != Some(true))
+        .ok_or_else(|| text(&lang, "Релизы не найдены", "No releases found"))?;
+    let tag_name = release
+        .get("tag_name")
+        .and_then(|value| value.as_str())
+        .unwrap_or("")
+        .trim()
+        .to_string();
+    if tag_name.is_empty() {
+        return Err(text(&lang, "В релизе нет номера версии", "The release has no version tag"));
+    }
+    let latest_version = tag_name
+        .trim_start_matches(|ch: char| ch == 'v' || ch == 'V')
+        .to_string();
+    let body = release
+        .get("body")
+        .and_then(|value| value.as_str())
+        .unwrap_or("")
+        .trim()
+        .to_string();
+    let download_url = release
+        .get("assets")
+        .and_then(|value| value.as_array())
+        .and_then(|assets| {
+            assets
+                .iter()
+                .find(|asset| asset.get("name").and_then(|value| value.as_str()) == Some("FluxTun-Setup.exe"))
+        })
+        .and_then(|asset| asset.get("browser_download_url").and_then(|value| value.as_str()))
+        .map(str::to_string);
+    let current_version = env!("CARGO_PKG_VERSION").to_string();
+    let available = version_is_newer(&latest_version, &current_version);
+    if available && download_url.is_none() {
+        return Err(text(
+            &lang,
+            "В релизе нет установщика FluxTun-Setup.exe",
+            "The release has no FluxTun-Setup.exe installer",
+        ));
+    }
+    Ok(UpdateInfo {
+        current_version,
+        latest_version,
+        tag_name,
+        body,
+        download_url,
+        available,
+    })
+}
+
+#[tauri::command]
+async fn install_update(app: AppHandle, url: String) -> Result<(), String> {
+    let lang = current_lang(&app);
+    let url = url.trim().to_string();
+    let allowed = url.starts_with("https://github.com/")
+        || url.starts_with("https://objects.githubusercontent.com/")
+        || url.starts_with("https://release-assets.githubusercontent.com/");
+    if !allowed {
+        return Err(text(&lang, "Некорректная ссылка на обновление", "Invalid update link"));
+    }
+    let client = reqwest::Client::builder()
+        .user_agent("FluxTun")
+        .timeout(Duration::from_secs(900))
+        .build()
+        .map_err(|error| error.to_string())?;
+    let mut response = client
+        .get(&url)
+        .send()
+        .await
+        .map_err(|error| error.to_string())?
+        .error_for_status()
+        .map_err(|error| error.to_string())?;
+    let total = response.content_length().unwrap_or(0);
+    if total > UPDATE_LIMIT {
+        return Err(text(&lang, "Установщик обновления слишком большой", "The update installer is too large"));
+    }
+    let path = std::env::temp_dir().join("FluxTun-Setup.exe");
+    let mut file = std::fs::File::create(&path).map_err(|error| error.to_string())?;
+    let mut downloaded = 0u64;
+    let mut reported = 0u64;
+    let _ = app.emit("update-progress", UpdateProgress { downloaded, total });
+    {
+        use std::io::Write;
+        while let Some(chunk) = response.chunk().await.map_err(|error| error.to_string())? {
+            downloaded += chunk.len() as u64;
+            if downloaded > UPDATE_LIMIT {
+                drop(file);
+                let _ = std::fs::remove_file(&path);
+                return Err(text(&lang, "Установщик обновления слишком большой", "The update installer is too large"));
+            }
+            file.write_all(&chunk).map_err(|error| error.to_string())?;
+            if downloaded - reported >= 512 * 1024 || (total > 0 && downloaded == total) {
+                reported = downloaded;
+                let _ = app.emit("update-progress", UpdateProgress { downloaded, total });
+            }
+        }
+        file.flush().map_err(|error| error.to_string())?;
+    }
+    drop(file);
+    std::process::Command::new(&path)
+        .spawn()
+        .map_err(|error| error.to_string())?;
+    std::thread::sleep(Duration::from_millis(300));
+    app.exit(0);
+    Ok(())
+}
+
+#[derive(serde::Serialize)]
+#[serde(rename_all = "camelCase")]
 struct ExitInfo {
     ip: String,
     country: String,
@@ -937,10 +1110,16 @@ pub fn prepare_auto_connect(app: &AppHandle) -> bool {
 
 pub fn spawn_subscription_refresh(app: AppHandle) {
     tauri::async_runtime::spawn(async move {
-        tokio::time::sleep(std::time::Duration::from_secs(3)).await;
+        const REFRESH_INTERVAL_SECS: u64 = 6 * 3600;
         let mut next_due: std::collections::HashMap<String, u64> = std::collections::HashMap::new();
+        let mut was_enabled = false;
         loop {
-            if subscription_auto_update_enabled(&app) {
+            let enabled = subscription_auto_update_enabled(&app);
+            if enabled {
+                if !was_enabled {
+                    tokio::time::sleep(std::time::Duration::from_secs(4)).await;
+                    next_due.clear();
+                }
                 let now = unix_secs();
                 for item in subscription_refresh_targets(&app) {
                     if next_due.get(&item.id).copied().unwrap_or(0) > now {
@@ -948,8 +1127,7 @@ pub fn spawn_subscription_refresh(app: AppHandle) {
                     }
                     match refresh_subscription_quiet(&app, &item.url).await {
                         Ok(notice) => {
-                            let hours = subscription_interval_hours(&app, &item.id);
-                            next_due.insert(item.id, now.saturating_add(hours.saturating_mul(3600)));
+                            next_due.insert(item.id, now.saturating_add(REFRESH_INTERVAL_SECS));
                             if let Some(text) = notice {
                                 let _ = app.emit("subscription-notice", text);
                             }
@@ -959,8 +1137,11 @@ pub fn spawn_subscription_refresh(app: AppHandle) {
                         }
                     }
                 }
+            } else {
+                next_due.clear();
             }
-            tokio::time::sleep(std::time::Duration::from_secs(60)).await;
+            was_enabled = enabled;
+            tokio::time::sleep(std::time::Duration::from_secs(10)).await;
         }
     });
 }
@@ -987,19 +1168,6 @@ fn subscription_refresh_targets(app: &AppHandle) -> Vec<RefreshTarget> {
         .filter(|sub| !sub.url.trim().is_empty())
         .map(|sub| RefreshTarget { id: sub.id.clone(), url: sub.url.clone() })
         .collect()
-}
-
-fn subscription_interval_hours(app: &AppHandle, id: &str) -> u64 {
-    let state = app.state::<AppState>();
-    let session = lock(&state.inner);
-    session
-        .store
-        .db
-        .subscriptions
-        .iter()
-        .find(|sub| sub.id == id)
-        .map(|sub| if sub.update_interval_hours == 0 { 6 } else { sub.update_interval_hours })
-        .unwrap_or(6)
 }
 
 fn unix_secs() -> u64 {
@@ -1117,6 +1285,8 @@ pub fn bind(builder: tauri::Builder<tauri::Wry>) -> tauri::Builder<tauri::Wry> {
         ping_server,
         update_settings,
         exit_info,
+        check_update,
+        install_update,
         relaunch_admin,
         open_external,
         set_overlay_visible,
@@ -1159,7 +1329,7 @@ pub(crate) fn set_overlay_visible(app: AppHandle, visible: bool) -> Result<(), S
     if let Some(win) = app.get_webview_window("overlay") {
         if visible {
             crate::overlay::place_top_right(&win);
-            let _ = win.show();
+            crate::overlay::show_no_activate(&win);
         } else {
             let _ = win.hide();
             crate::overlay::force_os_hide(&win);

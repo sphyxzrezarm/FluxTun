@@ -10,6 +10,25 @@ interface Toast {
   tone?: "error";
 }
 
+const SUBSCRIPTION_STORAGE_KEY = "fluxtun.subscriptionAutoUpdate";
+
+function readStoredSubscriptionAutoUpdate(): boolean | null {
+  try {
+    const value = window.localStorage.getItem(SUBSCRIPTION_STORAGE_KEY);
+    return value === "true" ? true : value === "false" ? false : null;
+  } catch {
+    return null;
+  }
+}
+
+function writeStoredSubscriptionAutoUpdate(value: boolean): void {
+  try {
+    window.localStorage.setItem(SUBSCRIPTION_STORAGE_KEY, String(value));
+  } catch {
+    /* config.json still keeps the choice */
+  }
+}
+
 const initial: UiState = {
   settings: {
     mode: "system",
@@ -32,7 +51,7 @@ const initial: UiState = {
     subscriptionUserAgentCustom: "",
     pingMethod: "url",
     pingUrl: "http://gstatic.com",
-    subscriptionAutoUpdate: true,
+    subscriptionAutoUpdate: readStoredSubscriptionAutoUpdate() ?? true,
     coreEngine: "auto",
     overlayEnabled: false,
     overlayHotkey: "Alt+V",
@@ -49,7 +68,7 @@ const initial: UiState = {
     coreFound: false,
     activeCoreEngine: "",
   },
-  appVersion: "1.0.4",
+  appVersion: "1.0.5",
 };
 
 interface AppStore {
@@ -212,11 +231,22 @@ export const useApp = create<AppStore>((set, get) => ({
       const [state, logs] = await Promise.all([api.getState(), api.getLogs()]);
       if (state.connection.error?.includes("need_admin")) get().setAdmin(true);
       const storedTheme = readStoredTheme();
-      const restored = storedTheme
-        ? { ...state, settings: { ...state.settings, theme: storedTheme } }
-        : state;
-      if (storedTheme && state.settings.theme !== storedTheme) {
-        void api.updateSettings({ theme: storedTheme }).catch(() => {});
+      const storedAuto = readStoredSubscriptionAutoUpdate();
+      const restored = {
+        ...state,
+        settings: {
+          ...state.settings,
+          ...(storedTheme ? { theme: storedTheme } : {}),
+          ...(storedAuto !== null ? { subscriptionAutoUpdate: storedAuto } : {}),
+        },
+      };
+      const patch: SettingsPatch = {};
+      if (storedTheme && state.settings.theme !== storedTheme) patch.theme = storedTheme;
+      if (storedAuto !== null && state.settings.subscriptionAutoUpdate !== storedAuto) {
+        patch.subscriptionAutoUpdate = storedAuto;
+      }
+      if (Object.keys(patch).length > 0) {
+        void api.updateSettings(patch).catch(() => {});
       }
       set({
         ready: true,
@@ -288,6 +318,9 @@ export const useApp = create<AppStore>((set, get) => ({
   patchSettings: (patch) => guard(async () => {
     await api.updateSettings(patch);
     if (patch.theme) writeStoredTheme(patch.theme);
+    if (patch.subscriptionAutoUpdate !== undefined) {
+      writeStoredSubscriptionAutoUpdate(patch.subscriptionAutoUpdate);
+    }
   }),
   refreshExit: async () => {
     try {

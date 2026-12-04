@@ -511,6 +511,17 @@ fn apply_user_config(db: &mut Database) -> bool {
     if let Some(auto_connect) = bool_field(&value, &["auto_connect", "autoConnect"]) {
         settings.auto_connect = auto_connect;
     }
+    if let Some(auto_update) = bool_field(
+        &value,
+        &[
+            "subscription_auto_update",
+            "subscriptionAutoUpdate",
+            "auto_update_subscriptions",
+            "autoUpdateSubscriptions",
+        ],
+    ) {
+        settings.subscription_auto_update = auto_update;
+    }
     if let Some(method) = text_field(&value, &["ping_method", "pingMethod"]) {
         if matches!(method, "url" | "tcp" | "icmp") {
             settings.ping_method = method.to_string();
@@ -551,6 +562,7 @@ fn write_user_config(settings: &crate::models::Settings) -> Result<(), String> {
         "proxy_mode": if settings.mode == "tun" { "tun" } else { "system" },
         "autostart": settings.autostart,
         "auto_connect": settings.auto_connect,
+        "subscription_auto_update": settings.subscription_auto_update,
         "language": if settings.language == "en" { "en" } else { "ru" },
         "theme": if settings.theme == "monochrome" {
             "monochrome"

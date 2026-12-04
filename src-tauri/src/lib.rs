@@ -135,7 +135,7 @@ fn apply_overlay_window(app: &tauri::AppHandle, overlay_enabled: bool) {
     let _ = overlay_window.set_shadow(false);
     if overlay_enabled {
         overlay::place_top_right(&overlay_window);
-        let _ = overlay_window.show();
+        overlay::show_no_activate(&overlay_window);
     } else {
         let _ = overlay_window.hide();
         overlay::force_os_hide(&overlay_window);

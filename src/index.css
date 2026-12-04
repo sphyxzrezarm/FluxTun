@@ -1563,8 +1563,42 @@ button {
 
 .settings { display: grid; grid-template-columns: 1fr 1fr; align-content: start; }
 .settings > p { grid-column: 1 / -1; }
-.settings .theme-setting { grid-column: 1 / -1; }
+.settings .theme-setting,
+.settings .update-setting { grid-column: 1 / -1; }
 .seg { flex-wrap: wrap; }
+
+.update-card {
+  margin-top: 12px;
+  border-radius: 14px;
+  border: 1px solid var(--stroke);
+  background: color-mix(in srgb, var(--glass) 75%, transparent);
+  padding: 10px 12px;
+}
+
+.update-notes {
+  margin-top: 6px;
+  max-height: 150px;
+  overflow: auto;
+  white-space: pre-wrap;
+  font-size: 12px;
+  line-height: 1.5;
+  color: var(--text);
+}
+
+.update-progress {
+  height: 6px;
+  overflow: hidden;
+  border-radius: 999px;
+  background: color-mix(in srgb, var(--text) 12%, transparent);
+}
+
+.update-progress i {
+  display: block;
+  height: 100%;
+  border-radius: 999px;
+  background: var(--accent);
+  transition: width 160ms ease;
+}
 
 .qr-wrap { position: relative; flex: none; }
 .qr-btn {
