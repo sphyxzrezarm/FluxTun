@@ -2,7 +2,7 @@ import { create } from "zustand";
 import { api, onEvent } from "../lib/api";
 import { explain, t } from "../lib/i18n";
 import { readStoredTheme, writeStoredTheme } from "../lib/theme";
-import type { ExitInfo, ImportResult, Language, PingResult, SettingsPatch, SpeedSample, Tab, Traffic, UiState } from "../types";
+import type { ExitInfo, ImportConfigurationPayload, ImportResult, Language, PingResult, SettingsPatch, SpeedSample, Tab, Traffic, UiState } from "../types";
 
 interface Toast {
   id: string;
@@ -49,7 +49,7 @@ const initial: UiState = {
     coreFound: false,
     activeCoreEngine: "",
   },
-  appVersion: "1.0.2",
+  appVersion: "1.0.4",
 };
 
 interface AppStore {
@@ -66,6 +66,7 @@ interface AppStore {
   sheetOpen: boolean;
   adminOpen: boolean;
   supportOpen: boolean;
+  importOpen: boolean;
   toasts: Toast[];
   pinging: boolean;
   pingingIds: string[];
@@ -73,6 +74,7 @@ interface AppStore {
   setSheet: (open: boolean) => void;
   setAdmin: (open: boolean) => void;
   setSupport: (open: boolean) => void;
+  setImport: (open: boolean) => void;
   pushToast: (text: string, tone?: "error") => void;
   dismiss: (id: string) => void;
   boot: () => Promise<() => void>;
@@ -84,6 +86,7 @@ interface AppStore {
   removeSubscription: (id: string) => Promise<void>;
   importClipboard: () => Promise<void>;
   importText: (text: string) => Promise<void>;
+  importConfiguration: (payload: ImportConfigurationPayload) => Promise<boolean>;
   refreshSubscription: (id: string) => Promise<void>;
   pingAll: () => Promise<void>;
   pingOne: (id: string) => Promise<void>;
@@ -131,6 +134,7 @@ export const useApp = create<AppStore>((set, get) => ({
   sheetOpen: false,
   adminOpen: false,
   supportOpen: false,
+  importOpen: false,
   toasts: [],
   pinging: false,
   pingingIds: [],
@@ -138,6 +142,7 @@ export const useApp = create<AppStore>((set, get) => ({
   setSheet: (sheetOpen) => set({ sheetOpen }),
   setAdmin: (adminOpen) => set({ adminOpen }),
   setSupport: (supportOpen) => set({ supportOpen }),
+  setImport: (importOpen) => set({ importOpen }),
   pushToast: (text, tone) => {
     const id = crypto.randomUUID();
     set((store) => ({ toasts: [...store.toasts.slice(-3), { id, text, tone }] }));
@@ -244,6 +249,17 @@ export const useApp = create<AppStore>((set, get) => ({
     toastImport(result);
     set({ tab: "servers", sheetOpen: false });
   }),
+  importConfiguration: async (payload) => {
+    try {
+      const result = await api.importConfiguration(payload);
+      toastImport(result);
+      set({ tab: "servers", sheetOpen: false, importOpen: false });
+      return true;
+    } catch (error) {
+      get().pushToast(explain(language(), error), "error");
+      return false;
+    }
+  },
   refreshSubscription: (id) => guard(async () => {
     const result = await api.refreshSubscription(id);
     if (result.empty) {

@@ -18,7 +18,7 @@ export function Sidebar() {
   const tab = useApp((store) => store.tab);
   const setTab = useApp((store) => store.setTab);
   const state = useApp((store) => store.state);
-  const importClipboard = useApp((store) => store.importClipboard);
+  const setImport = useApp((store) => store.setImport);
   const setSupport = useApp((store) => store.setSupport);
   const lang = state.settings.language;
   const connected = state.connection.status === "connected";
@@ -49,7 +49,7 @@ export function Sidebar() {
       <div className="side-foot shrink-0 pt-3 border-t border-white/10">
         <ModeSwitch />
         <div className="side-import">
-          <button className="import-btn" onClick={() => void importClipboard()}>{t(lang, "importShort")}</button>
+          <button className="import-btn" onClick={() => setImport(true)}>{t(lang, "addConfiguration")}</button>
           <QrButton />
         </div>
         <button type="button" className="support-btn" onClick={() => setSupport(true)}>

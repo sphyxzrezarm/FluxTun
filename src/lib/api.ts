@@ -1,4 +1,4 @@
-import type { ExitInfo, ImportResult, SettingsPatch, Traffic, UiState } from "../types";
+import type { ExitInfo, ImportConfigurationPayload, ImportResult, SettingsPatch, Traffic, UiState } from "../types";
 import { isTauri } from "./tauri";
 
 type Handler = (payload: unknown) => void;
@@ -64,7 +64,7 @@ const demo: UiState = {
     coreFound: true,
     activeCoreEngine: "",
   },
-  appVersion: "1.0.2",
+  appVersion: "1.0.4",
 };
 
 let mock = structuredClone(demo);
@@ -158,6 +158,7 @@ async function mockInvoke<T>(command: string, args?: Record<string, unknown>): P
       publish();
       return structuredClone(mock) as T;
     case "import_clipboard":
+    case "import_configuration":
     case "import_text": {
       const id = `s${Date.now()}`;
       mock.servers.push({
@@ -175,7 +176,8 @@ async function mockInvoke<T>(command: string, args?: Record<string, unknown>): P
       });
       if (!mock.settings.selectedServerId) mock.settings.selectedServerId = id;
       publish();
-      return { added: 1, updated: 0, skipped: 0, subscriptionId: null, name: "Manual" } as T;
+      const customName = String(args?.customName ?? "").trim();
+      return { added: 1, updated: 0, skipped: 0, subscriptionId: null, name: customName || "Manual" } as T;
     }
     case "refresh_subscription":
       return { added: 0, updated: mock.servers.length, skipped: 0, subscriptionId: "sub", name: "Demo" } as T;
@@ -268,6 +270,13 @@ export const api = {
   deleteSubscription: (id: string) => invoke<UiState>("delete_subscription", { id }),
   importText: (text: string) => invoke<ImportResult>("import_text", { textValue: text }),
   importClipboard: () => invoke<ImportResult>("import_clipboard"),
+  importConfiguration: ({ kind, text, name, allowInsecure }: ImportConfigurationPayload) =>
+    invoke<ImportResult>("import_configuration", {
+      kind,
+      textValue: text,
+      customName: name ?? null,
+      allowInsecure,
+    }),
   refreshSubscription: (id: string) => invoke<ImportResult>("refresh_subscription", { id }),
   pingAll: () => invoke<UiState>("ping_all"),
   pingServer: (id: string) => invoke<UiState>("ping_server", { id }),

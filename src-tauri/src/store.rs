@@ -55,15 +55,43 @@ impl Store {
         &self.db.settings.language
     }
 
-    pub fn import_manual(&mut self, raw_links: &[String]) -> Result<ImportResult, String> {
-        let (nodes, mut skipped) = parse_many(raw_links, self.lang())?;
+    pub fn import_manual(&mut self, raw_links: &[String], custom_name: Option<&str>, allow_insecure: bool) -> Result<ImportResult, String> {
+        let (nodes, skipped) = parse_many(raw_links, self.lang())?;
+        self.store_manual_nodes(nodes, skipped, custom_name, allow_insecure)
+    }
+
+    pub fn import_json(&mut self, body: &str, custom_name: Option<&str>, allow_insecure: bool) -> Result<ImportResult, String> {
+        let nodes: Vec<ServerNode> = parser::subscription_nodes(body)
+            .into_iter()
+            .filter(|node| !node.info && !node.is_divider)
+            .collect();
+        if nodes.is_empty() {
+            return Err(text(self.lang(), "В JSON не нашлось серверов", "The JSON has no usable servers"));
+        }
+        self.store_manual_nodes(nodes, 0, custom_name, allow_insecure)
+    }
+
+    fn store_manual_nodes(
+        &mut self,
+        nodes: Vec<ServerNode>,
+        mut skipped: usize,
+        custom_name: Option<&str>,
+        allow_insecure: bool,
+    ) -> Result<ImportResult, String> {
+        let custom_name = custom_name.map(str::trim).filter(|name| !name.is_empty());
         let mut added = 0;
         let mut updated = 0;
         let mut first_new: Option<String> = None;
         for mut node in nodes {
-            if node.info {
+            if node.info || node.is_divider {
                 skipped += 1;
                 continue;
+            }
+            if let Some(name) = custom_name {
+                node.name = name.to_string();
+            }
+            if allow_insecure {
+                node.set_tls_insecure(true);
             }
             node.subscription_id = None;
             if let Some(existing) = self.db.servers.iter_mut().find(|server| {
@@ -92,13 +120,37 @@ impl Store {
             updated,
             skipped,
             subscription_id: None,
-            name: text(self.lang(), "Вручную", "Manual"),
+            name: custom_name
+                .map(str::to_string)
+                .unwrap_or_else(|| text(self.lang(), "Вручную", "Manual")),
             empty: false,
         })
     }
 
-    pub fn import_subscription(&mut self, url: &str, fetched: &crate::subscription::FetchedSubscription, allow_empty: bool) -> Result<ImportResult, String> {
+    pub fn import_subscription(
+        &mut self,
+        url: &str,
+        fetched: &crate::subscription::FetchedSubscription,
+        allow_empty: bool,
+        custom_name: Option<&str>,
+        allow_insecure: Option<bool>,
+    ) -> Result<ImportResult, String> {
+        let custom_name = custom_name.map(str::trim).filter(|name| !name.is_empty());
+        let persisted = self
+            .db
+            .subscriptions
+            .iter()
+            .find(|sub| sub.url == url)
+            .map(|sub| (sub.name_override, sub.allow_insecure));
+        let insecure = allow_insecure
+            .or(persisted.map(|(_, value)| value))
+            .unwrap_or(false);
         let mut nodes = parser::subscription_nodes(&fetched.body);
+        if insecure {
+            for node in &mut nodes {
+                node.set_tls_insecure(true);
+            }
+        }
         let skipped = 0;
         let mut notices = Vec::new();
         nodes.retain(|node| {
@@ -125,14 +177,13 @@ impl Store {
                 "The subscription has no vless/vmess/trojan/ss links",
             ));
         }
-        let title = fetched.title.as_str();
         let selected_before = self
             .db
             .settings
             .selected_server_id
             .as_ref()
             .and_then(|id| self.db.servers.iter().find(|server| &server.id == id).cloned());
-        let sub_id = self.upsert_subscription(url, fetched, notices);
+        let (sub_id, name) = self.upsert_subscription(url, fetched, notices, custom_name, allow_insecure);
         let old: Vec<ServerNode> = self
             .db
             .servers
@@ -161,7 +212,7 @@ impl Store {
             updated,
             skipped,
             subscription_id: Some(sub_id),
-            name: title.to_string(),
+            name,
             empty,
         })
     }
@@ -366,10 +417,25 @@ impl Store {
         self.db.servers.iter().find(|server| server.id == id)
     }
 
-    fn upsert_subscription(&mut self, url: &str, fetched: &crate::subscription::FetchedSubscription, notices: Vec<String>) -> String {
-        let name = if fetched.title.is_empty() { host_fallback(url) } else { fetched.title.clone() };
+    fn upsert_subscription(
+        &mut self,
+        url: &str,
+        fetched: &crate::subscription::FetchedSubscription,
+        notices: Vec<String>,
+        custom_name: Option<&str>,
+        allow_insecure: Option<bool>,
+    ) -> (String, String) {
+        let provider_name = if fetched.title.is_empty() { host_fallback(url) } else { fetched.title.clone() };
         if let Some(existing) = self.db.subscriptions.iter_mut().find(|sub| sub.url == url) {
-            existing.name = name;
+            if let Some(name) = custom_name {
+                existing.name = name.to_string();
+                existing.name_override = true;
+            } else if !existing.name_override {
+                existing.name = provider_name;
+            }
+            if let Some(value) = allow_insecure {
+                existing.allow_insecure = value;
+            }
             existing.updated_at = crate::models::now_stamp();
             existing.announce = fetched.announce.clone();
             existing.support_url = fetched.support_url.clone();
@@ -380,12 +446,13 @@ impl Store {
             existing.expire = fetched.expire;
             existing.update_interval_hours = fetched.update_interval_hours;
             existing.notices = notices;
-            return existing.id.clone();
+            return (existing.id.clone(), existing.name.clone());
         }
         let id = crate::models::new_id();
+        let name = custom_name.map(str::to_string).unwrap_or(provider_name);
         self.db.subscriptions.push(crate::models::Subscription {
             id: id.clone(),
-            name,
+            name: name.clone(),
             url: url.to_string(),
             updated_at: crate::models::now_stamp(),
             announce: fetched.announce.clone(),
@@ -397,8 +464,10 @@ impl Store {
             expire: fetched.expire,
             update_interval_hours: fetched.update_interval_hours,
             notices,
+            name_override: custom_name.is_some(),
+            allow_insecure: allow_insecure.unwrap_or(false),
         });
-        id
+        (id, name)
     }
 }
 

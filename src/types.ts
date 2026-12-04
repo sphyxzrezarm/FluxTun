@@ -46,6 +46,8 @@ export interface Subscription {
   total: number;
   expire: number;
   notices: string[];
+  nameOverride?: boolean;
+  allowInsecure?: boolean;
 }
 
 export interface ServerView {
@@ -88,6 +90,13 @@ export interface ImportResult {
   subscriptionId: string | null;
   name: string;
   empty?: boolean;
+}
+
+export interface ImportConfigurationPayload {
+  kind: "subscription" | "key" | "json";
+  text: string;
+  name?: string;
+  allowInsecure: boolean;
 }
 
 export interface Traffic {

@@ -196,6 +196,12 @@ pub struct Subscription {
     /// Remarks from placeholder links such as "Ваш ID: ...".
     #[serde(default)]
     pub notices: Vec<String>,
+    /// Keep the user-supplied name across subscription refreshes.
+    #[serde(default)]
+    pub name_override: bool,
+    /// Continue skipping TLS verification after subscription refreshes.
+    #[serde(default)]
+    pub allow_insecure: bool,
 }
 
 #[derive(Debug, Clone, Serialize, Deserialize)]
@@ -282,6 +288,24 @@ pub struct ServerNode {
     /// Section title that stays in the server list, above the following nodes.
     #[serde(default)]
     pub is_divider: bool,
+}
+
+impl ServerNode {
+    pub fn set_tls_insecure(&mut self, value: bool) {
+        match &mut self.spec {
+            ServerSpec::Vless { tls, .. } | ServerSpec::Vmess { tls, .. } | ServerSpec::Trojan { tls, .. } => {
+                if let Some(tls) = tls.as_mut() {
+                    tls.insecure = value;
+                }
+            }
+            ServerSpec::External { outbound, .. } => {
+                if let Some(tls) = outbound.get_mut("tls").and_then(|item| item.as_object_mut()) {
+                    tls.insert("insecure".into(), serde_json::json!(value));
+                }
+            }
+            ServerSpec::Shadowsocks { .. } => {}
+        }
+    }
 }
 
 #[derive(Debug, Clone, Serialize, Deserialize)]

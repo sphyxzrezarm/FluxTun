@@ -1,5 +1,6 @@
 import { useEffect } from "react";
 import { AnimatePresence, motion } from "framer-motion";
+import { AddConfigurationModal } from "./components/AddConfigurationModal";
 import { AdminDialog } from "./components/AdminDialog";
 import { SupportModal } from "./components/SupportModal";
 import { HomeView } from "./components/HomeView";
@@ -44,6 +45,7 @@ export function App() {
       const target = event.target as HTMLElement | null;
       const tag = target?.tagName;
       if (tag === "INPUT" || tag === "TEXTAREA" || target?.isContentEditable) return;
+      if (useApp.getState().importOpen) return;
       event.preventDefault();
       void useApp.getState().importClipboard();
     };
@@ -81,6 +83,7 @@ export function App() {
       )}
       <AdminDialog />
       <SupportModal />
+      <AddConfigurationModal />
       <Toasts />
     </div>
   );

@@ -402,7 +402,7 @@ async fn import_text(app: AppHandle, text_value: String) -> Result<ImportResult,
         let fetched = download_subscription(&app, &trimmed, false).await?;
         let state = app.state::<AppState>();
         let mut session = lock(&state.inner);
-        session.store.import_subscription(&trimmed, &fetched, false)?
+        session.store.import_subscription(&trimmed, &fetched, false, None, None)?
     } else {
         let mut links = parser::extract_links(&trimmed);
         if links.is_empty() {
@@ -415,7 +415,7 @@ async fn import_text(app: AppHandle, text_value: String) -> Result<ImportResult,
         }
         let state = app.state::<AppState>();
         let mut session = lock(&state.inner);
-        session.store.import_manual(&links)?
+        session.store.import_manual(&links, None, false)?
     };
     emit_state(&app);
     Ok(result)
@@ -432,6 +432,65 @@ async fn import_clipboard(app: AppHandle) -> Result<ImportResult, String> {
     .map_err(|error| error.to_string())?
     .map_err(|_| text(&lang, "Буфер обмена пуст или недоступен", "Clipboard is empty or unavailable"))?;
     import_text(app, text_value).await
+}
+
+#[tauri::command]
+async fn import_configuration(
+    app: AppHandle,
+    kind: String,
+    text_value: String,
+    custom_name: Option<String>,
+    allow_insecure: Option<bool>,
+) -> Result<ImportResult, String> {
+    let trimmed = text_value.trim().to_string();
+    if trimmed.is_empty() {
+        let lang = current_lang(&app);
+        return Err(text(&lang, "Пустой буфер", "Nothing to import"));
+    }
+    let custom_name = custom_name
+        .map(|value| value.trim().to_string())
+        .filter(|value| !value.is_empty());
+    let insecure = allow_insecure.unwrap_or(false);
+    let result = match kind.as_str() {
+        "subscription" => {
+            let fetched = download_subscription(&app, &trimmed, false).await?;
+            let state = app.state::<AppState>();
+            let mut session = lock(&state.inner);
+            session.store.import_subscription(
+                &trimmed,
+                &fetched,
+                false,
+                custom_name.as_deref(),
+                Some(insecure),
+            )?
+        }
+        "key" => {
+            let mut links = parser::extract_links(&trimmed);
+            if links.is_empty() {
+                links = trimmed
+                    .lines()
+                    .map(str::trim)
+                    .filter(|line| !line.is_empty())
+                    .map(str::to_string)
+                    .collect();
+            }
+            let state = app.state::<AppState>();
+            let mut session = lock(&state.inner);
+            session.store.import_manual(&links, custom_name.as_deref(), insecure)?
+        }
+        "json" => {
+            serde_json::from_str::<serde_json::Value>(&trimmed).map_err(|error| error.to_string())?;
+            let state = app.state::<AppState>();
+            let mut session = lock(&state.inner);
+            session.store.import_json(&trimmed, custom_name.as_deref(), insecure)?
+        }
+        _ => {
+            let lang = current_lang(&app);
+            return Err(text(&lang, "Неизвестный тип конфигурации", "Unknown configuration type"));
+        }
+    };
+    emit_state(&app);
+    Ok(result)
 }
 
 #[tauri::command]
@@ -452,7 +511,7 @@ async fn refresh_subscription(app: AppHandle, id: String) -> Result<ImportResult
     let fetched = download_subscription(&app, &url, true).await?;
     let state = app.state::<AppState>();
     let mut session = lock(&state.inner);
-    let result = session.store.import_subscription(&url, &fetched, true)?;
+    let result = session.store.import_subscription(&url, &fetched, true, None, None)?;
     drop(session);
     emit_state(&app);
     Ok(result)
@@ -963,7 +1022,7 @@ async fn refresh_subscription_quiet(app: &AppHandle, url: &str) -> Result<Option
     let fetched = download_subscription(app, url, true).await?;
     let state = app.state::<AppState>();
     let mut session = lock(&state.inner);
-    session.store.import_subscription(url, &fetched, true)?;
+    session.store.import_subscription(url, &fetched, true, None, None)?;
     let notice = session.store.db.subscriptions.iter().find(|sub| sub.url == url).and_then(|sub| {
         fresh_provider_text(&previous.0, &previous.1, &sub.announce, &sub.notices)
     });
@@ -1052,6 +1111,7 @@ pub fn bind(builder: tauri::Builder<tauri::Wry>) -> tauri::Builder<tauri::Wry> {
         delete_subscription,
         import_text,
         import_clipboard,
+        import_configuration,
         refresh_subscription,
         ping_all,
         ping_server,
