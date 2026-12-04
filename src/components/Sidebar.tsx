@@ -1,4 +1,4 @@
-import { Coffee } from "lucide-react";
+import { Coffee, Plus } from "lucide-react";
 import { HomeIcon, LogsIcon, RouteIcon, ServersIcon, SettingsIcon } from "./Icons";
 import { ModeSwitch } from "./ModeSwitch";
 import { QrButton } from "./QrButton";
@@ -34,7 +34,7 @@ export function Sidebar() {
         <span className={connected ? "side-status-dot on" : "side-status-dot"} aria-hidden />
         <span className="min-w-0 truncate">{statusText}</span>
       </div>
-      <nav className="side-nav side-nav-top space-y-1 flex-1 overflow-y-auto min-h-0">
+      <nav className="side-nav side-nav-top no-scrollbar space-y-1 flex-1 overflow-y-auto min-h-0">
         {items.map((item) => {
           const Icon = item.icon;
           return (
@@ -49,7 +49,10 @@ export function Sidebar() {
       <div className="side-foot shrink-0 pt-3 border-t border-white/10">
         <ModeSwitch />
         <div className="side-import">
-          <button className="import-btn" onClick={() => setImport(true)}>{t(lang, "addConfiguration")}</button>
+          <button className="import-btn" onClick={() => setImport(true)}>
+            <Plus className="h-3.5 w-3.5 shrink-0" strokeWidth={2} />
+            <span className="truncate">{t(lang, "addShort")}</span>
+          </button>
           <QrButton />
         </div>
         <button type="button" className="support-btn" onClick={() => setSupport(true)}>
