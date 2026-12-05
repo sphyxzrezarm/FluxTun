@@ -20,19 +20,20 @@ const accents: Array<{ id: Accent; color: string }> = [
 export function SettingsView() {
   const settings = useApp((store) => store.state.settings);
   const patch = useApp((store) => store.patchSettings);
-  const setTab = useApp((store) => store.setTab);
   const connection = useApp((store) => store.state.connection);
   const appVersion = useApp((store) => store.state.appVersion);
-  const [update, setUpdate] = useState<UpdateInfo | null>(null);
-  const [updateState, setUpdateState] = useState<"idle" | "checking" | "current" | "available" | "error">("idle");
-  const [installing, setInstalling] = useState(false);
-  const [progress, setProgress] = useState<UpdateProgress | null>(null);
+  const setTab = useApp((store) => store.setTab);
   const lang = settings.language;
+
+  const [updateState, setUpdateState] = useState<"idle" | "checking" | "current" | "available" | "error">("idle");
+  const [update, setUpdate] = useState<UpdateInfo | null>(null);
+  const [progress, setProgress] = useState<UpdateProgress | null>(null);
+  const [installing, setInstalling] = useState(false);
 
   useEffect(() => {
     let dispose = () => {};
-    void onEvent<UpdateProgress>("update-progress", (payload) => setProgress(payload)).then((done) => {
-      dispose = done;
+    void onEvent<UpdateProgress>("update-progress", setProgress).then((fn) => {
+      dispose = fn;
     });
     return () => dispose();
   }, []);
@@ -68,205 +69,242 @@ export function SettingsView() {
 
   return (
     <div className="flex h-full min-h-0 flex-col">
-      <div className="px-4 pb-2 text-lg font-semibold">{t(lang, "settings")}</div>
-      <div className="settings">
-        <section className="setting glass">
-          <Switch label={t(lang, "autostart")} on={settings.autostart} onChange={(autostart) => void patch({ autostart })} />
-        </section>
-        <section className="setting glass">
-          <Switch label={t(lang, "subscriptionAutoUpdate")} on={settings.subscriptionAutoUpdate !== false} onChange={(subscriptionAutoUpdate) => void patch({ subscriptionAutoUpdate })} />
-        </section>
-        <section className="setting glass">
-          <Switch label={t(lang, "connectOnStartup")} on={settings.autoConnect} onChange={(autoConnect) => void patch({ autoConnect })} />
-        </section>
-        <section className="setting glass">
-          <Switch label={t(lang, "closeToTray")} on={settings.closeToTray} onChange={(closeToTray) => void patch({ closeToTray })} />
-        </section>
-        <section className="setting glass">
-          <div className="mb-2 text-sm font-medium">{t(lang, "overlayTitle")}</div>
-          <Switch
-            label={t(lang, "overlayShow")}
-            on={settings.overlayEnabled}
-            onChange={() => {
-              void invoke("set_overlay_visible", { visible: !settings.overlayEnabled });
-            }}
-          />
-          <div className="mb-2 mt-3 text-sm" style={{ color: "var(--muted)" }}>{t(lang, "overlayHotkey")}</div>
-          <OverlayHotkey value={settings.overlayHotkey || "Alt+V"} lang={lang} onSave={(overlayHotkey) => void patch({ overlayHotkey })} />
-        </section>
-        <section className="setting glass core-engine-setting">
-          <div className="mb-2 text-sm font-medium">{t(lang, "coreEngine")}</div>
-          <GlassSelect
-            ariaLabel={t(lang, "coreEngine")}
-            value={settings.coreEngine || "auto"}
-            onChange={(coreEngine) => void patch({ coreEngine: coreEngine as Settings["coreEngine"] })}
-            options={[
-              { value: "auto", label: t(lang, "coreAuto"), hint: t(lang, "coreAutoHint") },
-              { value: "sing-box", label: t(lang, "coreSingBox"), hint: t(lang, "coreSingBoxHint") },
-              { value: "xray", label: t(lang, "coreXray"), hint: t(lang, "coreXrayHint") },
-            ]}
-          />
-        </section>
-        <section className="setting glass">
-          <Switch label={t(lang, "bypassRu")} on={settings.bypassRu} onChange={(bypassRu) => void patch({ bypassRu })} />
-          <button className="text-btn mt-2" onClick={() => setTab("routing")}>{t(lang, "openRouting")}</button>
-        </section>
-        <section className="setting glass theme-setting">
-          <div className="mb-2 text-sm" style={{ color: "var(--muted)" }}>{t(lang, "theme")}</div>
-          <div className="seg">
-            {(["dark", "light", "monochrome"] as Theme[]).map((theme) => (
-              <button
-                key={theme}
-                className={settings.theme === theme ? "active" : ""}
-                onClick={() => {
-                  writeStoredTheme(theme);
-                  void emit("theme-changed", theme);
-                  void patch({ theme });
-                }}
-              >
-                {theme === "dark" ? t(lang, "themeDark") : theme === "light" ? t(lang, "themeLight") : t(lang, "themeMono")}
-              </button>
-            ))}
+      <div className="px-4 pb-2">
+        <div className="text-[24px] font-bold leading-[1.2] tracking-[-0.025em]" style={{ fontFamily: '"SF Pro Display", "SF Pro", -apple-system, BlinkMacSystemFont, "Segoe UI", sans-serif' }}>{t(lang, "settings")}</div>
+      </div>
+      <div className="list">
+        <section>
+          <div className="settings-section-title px-1 pb-2 text-[12px] font-semibold leading-[1.3] tracking-[-0.005em]" style={{ color: "var(--muted)", opacity: 0.85 }}>
+            {lang === "ru" ? "??????? ???" : "Appearance"}
+          </div>
+          <div className="settings-card rounded-[18px] overflow-hidden">
+            <div className="settings-row px-4 py-3.5">
+              <div className="mb-2 text-[14px] font-medium leading-[1.35] tracking-[-0.01em]">{t(lang, "theme")}</div>
+              <div className="seg">
+                {(["dark", "light", "monochrome"] as Theme[]).map((theme) => (
+                  <button
+                    key={theme}
+                    className={settings.theme === theme ? "active" : ""}
+                    onClick={() => {
+                      writeStoredTheme(theme);
+                      void emit("theme-changed", theme);
+                      void patch({ theme });
+                    }}
+                  >
+                    {theme === "dark" ? t(lang, "themeDark") : theme === "light" ? t(lang, "themeLight") : t(lang, "themeMono")}
+                  </button>
+                ))}
+              </div>
+            </div>
+            {settings.theme !== "monochrome" ? (
+              <>
+                <div className="settings-divider ml-4 mr-0" />
+                <div className="settings-row px-4 py-3.5">
+                  <div className="mb-2 text-[14px] font-medium leading-[1.35] tracking-[-0.01em]">{t(lang, "accent")}</div>
+                  <div className="swatches">
+                    {accents.map((accent) => {
+                      const active = settings.accent === accent.id;
+                      const light = settings.theme === "light";
+                      return (
+                        <button
+                          key={accent.id}
+                          type="button"
+                          className={[
+                            "swatch relative transition-transform",
+                            active ? "scale-110" : "",
+                            active && light ? "ring-2 ring-slate-900/80 ring-offset-2 ring-offset-white" : "",
+                            active && !light ? "ring-2 ring-white ring-offset-2 ring-offset-[#141824]" : "",
+                          ].filter(Boolean).join(" ")}
+                          style={{ background: accent.color }}
+                          aria-label={accent.id}
+                          aria-pressed={active}
+                          onClick={() => void patch({ accent: accent.id })}
+                        >
+                          {active ? <Check className="absolute inset-0 m-auto h-3.5 w-3.5 text-white stroke-[3]" aria-hidden /> : null}
+                        </button>
+                      );
+                    })}
+                  </div>
+                </div>
+              </>
+            ) : null}
+            <div className="settings-divider ml-4 mr-0" />
+            <div className="settings-row px-4 py-3.5">
+              <div className="mb-2 text-[14px] font-medium leading-[1.35] tracking-[-0.01em]">{t(lang, "language")}</div>
+              <div className="seg">
+                {(["ru", "en"] as Language[]).map((language) => (
+                  <button key={language} className={settings.language === language ? "active" : ""} onClick={() => void patch({ language })}>
+                    {language === "ru" ? "???????" : "English"}
+                  </button>
+                ))}
+              </div>
+            </div>
           </div>
         </section>
-        {settings.theme !== "monochrome" ? (
-          <section className="setting glass">
-            <div className="mb-2 text-sm" style={{ color: "var(--muted)" }}>{t(lang, "accent")}</div>
-            <div className="swatches">
-              {accents.map((accent) => {
-                const active = settings.accent === accent.id;
-                const light = settings.theme === "light";
-                return (
-                  <button
-                    key={accent.id}
-                    type="button"
-                    className={[
-                      "swatch relative transition-transform",
-                      active ? "scale-110" : "",
-                      active && light ? "ring-2 ring-slate-900/80 ring-offset-2 ring-offset-white" : "",
-                      active && !light ? "ring-2 ring-white ring-offset-2 ring-offset-[#141824]" : "",
-                    ]
-                      .filter(Boolean)
-                      .join(" ")}
-                    style={{ background: accent.color }}
-                    aria-label={accent.id}
-                    aria-pressed={active}
-                    onClick={() => void patch({ accent: accent.id })}
-                  >
-                    {active ? <Check className="absolute inset-0 m-auto h-3.5 w-3.5 text-white stroke-[3]" aria-hidden /> : null}
-                  </button>
-                );
-              })}
+
+        <section>
+          <div className="settings-section-title px-1 pb-2 text-[12px] font-semibold leading-[1.3] tracking-[-0.005em]" style={{ color: "var(--muted)", opacity: 0.85 }}>
+            {lang === "ru" ? "????????? ? ????" : "Behavior & network"}
+          </div>
+          <div className="settings-card rounded-[18px] overflow-hidden">
+            <div className="settings-row px-4 py-3.5">
+              <Switch label={t(lang, "autostart")} on={settings.autostart} onChange={(autostart) => void patch({ autostart })} />
             </div>
-          </section>
-        ) : null}
-        <section className="setting glass">
-          <div className="mb-2 text-sm" style={{ color: "var(--muted)" }}>{t(lang, "pingCheck")}</div>
-          <GlassSelect
-            ariaLabel={t(lang, "pingMethod")}
-            value={settings.pingMethod}
-            onChange={(pingMethod) => void patch({ pingMethod: pingMethod as Settings["pingMethod"] })}
-            options={[
-              { value: "url", label: t(lang, "pingUrlMode") },
-              { value: "tcp", label: t(lang, "pingTcp") },
-              { value: "icmp", label: t(lang, "pingIcmp") },
-            ]}
-          />
-          {settings.pingMethod === "url" ? (
-            <label className="mt-3 block">
-              <span className="mb-2 block text-sm" style={{ color: "var(--muted)" }}>{t(lang, "pingUrl")}</span>
-              <div className="flex gap-2">
-                <input
-                  className="search flex-1"
-                  value={settings.pingUrl}
-                  spellCheck={false}
-                  onChange={(event) => void patch({ pingUrl: event.target.value })}
-                />
-                <button type="button" className="text-btn" onClick={() => void patch({ pingUrl: "http://gstatic.com" })}>
-                  {t(lang, "pingReset")}
+            <div className="settings-divider ml-4 mr-0" />
+            <div className="settings-row px-4 py-3.5">
+              <Switch label={t(lang, "subscriptionAutoUpdate")} on={settings.subscriptionAutoUpdate !== false} onChange={(subscriptionAutoUpdate) => void patch({ subscriptionAutoUpdate })} />
+            </div>
+            <div className="settings-divider ml-4 mr-0" />
+            <div className="settings-row px-4 py-3.5">
+              <Switch label={t(lang, "connectOnStartup")} on={settings.autoConnect} onChange={(autoConnect) => void patch({ autoConnect })} />
+            </div>
+            <div className="settings-divider ml-4 mr-0" />
+            <div className="settings-row px-4 py-3.5">
+              <Switch label={t(lang, "closeToTray")} on={settings.closeToTray} onChange={(closeToTray) => void patch({ closeToTray })} />
+            </div>
+            <div className="settings-divider ml-4 mr-0" />
+            <div className="settings-row px-4 py-3.5">
+              <div className="mb-2 text-[14px] font-medium leading-[1.35] tracking-[-0.01em]">{t(lang, "overlayTitle")}</div>
+              <Switch
+                label={t(lang, "overlayShow")}
+                on={settings.overlayEnabled}
+                onChange={() => {
+                  void invoke("set_overlay_visible", { visible: !settings.overlayEnabled });
+                }}
+              />
+              <div className="mb-2 mt-3 text-[12.5px] leading-[1.35] tracking-[-0.005em]" style={{ color: "var(--muted)" }}>{t(lang, "overlayHotkey")}</div>
+              <OverlayHotkey value={settings.overlayHotkey || "Alt+V"} lang={lang} onSave={(overlayHotkey) => void patch({ overlayHotkey })} />
+            </div>
+            <div className="settings-divider ml-4 mr-0" />
+            <div className="settings-row px-4 py-3.5 core-engine-setting">
+              <div className="mb-2 text-[14px] font-medium leading-[1.35] tracking-[-0.01em]">{t(lang, "coreEngine")}</div>
+              <GlassSelect
+                ariaLabel={t(lang, "coreEngine")}
+                value={settings.coreEngine || "auto"}
+                onChange={(coreEngine) => void patch({ coreEngine: coreEngine as Settings["coreEngine"] })}
+                options={[
+                  { value: "auto", label: t(lang, "coreAuto"), hint: t(lang, "coreAutoHint") },
+                  { value: "sing-box", label: t(lang, "coreSingBox"), hint: t(lang, "coreSingBoxHint") },
+                  { value: "xray", label: t(lang, "coreXray"), hint: t(lang, "coreXrayHint") },
+                ]}
+              />
+            </div>
+            <div className="settings-divider ml-4 mr-0" />
+            <div className="settings-row px-4 py-3.5">
+              <Switch label={t(lang, "bypassRu")} on={settings.bypassRu} onChange={(bypassRu) => void patch({ bypassRu })} />
+              <button className="text-btn mt-2" onClick={() => setTab("routing")}>{t(lang, "openRouting")}</button>
+            </div>
+            <div className="settings-divider ml-4 mr-0" />
+            <div className="settings-row px-4 py-3.5">
+              <div className="mb-2 text-[14px] font-medium leading-[1.35] tracking-[-0.01em]">{t(lang, "pingCheck")}</div>
+              <GlassSelect
+                ariaLabel={t(lang, "pingMethod")}
+                value={settings.pingMethod}
+                onChange={(pingMethod) => void patch({ pingMethod: pingMethod as Settings["pingMethod"] })}
+                options={[
+                  { value: "url", label: t(lang, "pingUrlMode") },
+                  { value: "tcp", label: t(lang, "pingTcp") },
+                  { value: "icmp", label: t(lang, "pingIcmp") },
+                ]}
+              />
+              {settings.pingMethod === "url" ? (
+                <label className="mt-3 block">
+                  <span className="mb-2 block text-[12.5px] leading-[1.35] tracking-[-0.005em]" style={{ color: "var(--muted)" }}>{t(lang, "pingUrl")}</span>
+                  <div className="flex gap-2">
+                    <input
+                      className="search flex-1"
+                      value={settings.pingUrl}
+                      spellCheck={false}
+                      onChange={(event) => void patch({ pingUrl: event.target.value })}
+                    />
+                    <button type="button" className="text-btn" onClick={() => void patch({ pingUrl: "http://gstatic.com" })}>
+                      {t(lang, "pingReset")}
+                    </button>
+                  </div>
+                </label>
+              ) : null}
+            </div>
+          </div>
+        </section>
+
+        <section>
+          <div className="settings-section-title px-1 pb-2 text-[12px] font-semibold leading-[1.3] tracking-[-0.005em]" style={{ color: "var(--muted)", opacity: 0.85 }}>
+            {lang === "ru" ? "? ????????? ? ??????????" : "About & updates"}
+          </div>
+          <div className="settings-card rounded-[18px] overflow-hidden">
+            <div className="settings-row px-4 py-3.5 update-setting">
+              <div className="flex items-start justify-between gap-3">
+                <div>
+                  <div className="text-[14px] font-medium leading-[1.35] tracking-[-0.01em]">{t(lang, "updatesTitle")}</div>
+                  <div className="mt-1 text-[12.5px] leading-[1.35] tracking-[-0.005em]" style={{ color: "var(--muted)", fontVariantNumeric: "tabular-nums" }}>
+                    {t(lang, "versionLabel")} v{appVersion}
+                  </div>
+                </div>
+                <button
+                  type="button"
+                  className="text-btn rounded-[12px]"
+                  disabled={updateState === "checking" || installing}
+                  onClick={() => void checkUpdates()}
+                >
+                  {updateState === "checking" ? t(lang, "checkingUpdates") : t(lang, "checkUpdates")}
                 </button>
               </div>
-            </label>
-          ) : null}
-        </section>
-        <section className="setting glass">
-          <div className="mb-2 text-sm" style={{ color: "var(--muted)" }}>{t(lang, "language")}</div>
-          <div className="seg">
-            {(["ru", "en"] as Language[]).map((language) => (
-              <button key={language} className={settings.language === language ? "active" : ""} onClick={() => void patch({ language })}>
-                {language === "ru" ? "Русский" : "English"}
-              </button>
-            ))}
-          </div>
-        </section>
-        <section className="setting glass update-setting">
-          <div className="flex items-start justify-between gap-3">
-            <div>
-              <div className="text-sm font-medium">{t(lang, "updatesTitle")}</div>
-              <div className="mt-1 text-xs" style={{ color: "var(--muted)" }}>
-                {t(lang, "versionLabel")} v{appVersion}
-              </div>
-            </div>
-            <button
-              type="button"
-              className="text-btn"
-              disabled={updateState === "checking" || installing}
-              onClick={() => void checkUpdates()}
-            >
-              {updateState === "checking" ? t(lang, "checkingUpdates") : t(lang, "checkUpdates")}
-            </button>
-          </div>
-          {updateState === "current" ? (
-            <p style={{ color: "var(--good)" }}>
-              {t(lang, "updateCurrent")} (v{appVersion})
-            </p>
-          ) : null}
-          {updateState === "error" ? (
-            <p style={{ color: "var(--bad)" }}>{t(lang, "updateError")}</p>
-          ) : null}
-          {updateState === "available" && update ? (
-            <div className="update-card">
-              <div className="flex items-center justify-between gap-3">
-                <span className="text-sm font-medium">
-                  {t(lang, "updateAvailable")}: v{update.latestVersion}
-                </span>
-                <span className="text-xs" style={{ color: "var(--muted)" }}>
-                  {update.tagName}
-                </span>
-              </div>
-              {update.body ? (
-                <>
-                  <div className="mt-3 text-xs" style={{ color: "var(--muted)" }}>{t(lang, "updateNotes")}</div>
-                  <div className="update-notes">{update.body}</div>
-                </>
+              {updateState === "current" ? (
+                <p className="mt-2 text-[12.5px]" style={{ color: "var(--good)" }}>
+                  {t(lang, "updateCurrent")} (v{appVersion})
+                </p>
               ) : null}
-              <button
-                type="button"
-                className="text-btn mt-3"
-                disabled={installing}
-                onClick={() => void installUpdate()}
-              >
-                {installing ? t(lang, "updateDownloading") : t(lang, "updateDownload")}
-              </button>
-              {installing ? (
-                <div className="mt-3">
-                  <div className="update-progress">
-                    <i style={{ width: percent !== null ? `${percent}%` : "15%" }} />
+              {updateState === "error" ? (
+                <p className="mt-2 text-[12.5px]" style={{ color: "var(--bad)" }}>{t(lang, "updateError")}</p>
+              ) : null}
+              {updateState === "available" && update ? (
+                <div className="update-card mt-3">
+                  <div className="flex items-center justify-between gap-3">
+                    <span className="text-[14px] font-semibold tracking-[-0.01em]">
+                      {t(lang, "updateAvailable")}: v{update.latestVersion}
+                    </span>
+                    <span className="text-[12px]" style={{ color: "var(--muted)", fontVariantNumeric: "tabular-nums" }}>
+                      {update.tagName}
+                    </span>
                   </div>
-                  <p className="mt-2 text-xs" style={{ color: "var(--muted)" }}>
-                    {finished
-                      ? t(lang, "updateRestarting")
-                      : `${downloadedMb}${totalMb ? ` / ${totalMb}` : ""} MB${percent !== null ? ` · ${percent}%` : ""}`}
-                  </p>
+                  {update.body ? (
+                    <>
+                      <div className="mt-3 text-[12px] font-semibold tracking-[-0.005em]" style={{ color: "var(--muted)", opacity: 0.85 }}>{t(lang, "updateNotes")}</div>
+                      <div className="update-notes text-[12.5px] leading-[1.45]">{update.body}</div>
+                    </>
+                  ) : null}
+                  <button
+                    type="button"
+                    className="text-btn mt-3 rounded-[12px]"
+                    disabled={installing}
+                    onClick={() => void installUpdate()}
+                  >
+                    {installing ? t(lang, "updateDownloading") : t(lang, "updateDownload")}
+                  </button>
+                  {installing ? (
+                    <div className="mt-3">
+                      <div className="update-progress">
+                        <i style={{ width: percent !== null ? `${percent}%` : "15%" }} />
+                      </div>
+                      <p className="mt-2 text-[12px]" style={{ color: "var(--muted)", fontVariantNumeric: "tabular-nums" }}>
+                        {finished
+                          ? t(lang, "updateRestarting")
+                          : `${downloadedMb}${totalMb ? ` / ${totalMb}` : ""} MB${percent !== null ? ` ? ${percent}%` : ""}`}
+                      </p>
+                    </div>
+                  ) : null}
                 </div>
               ) : null}
             </div>
-          ) : null}
+            <div className="settings-divider ml-4 mr-0" />
+            <div className="settings-row px-4 py-3.5">
+              <p className="text-[12.5px] leading-[1.35] tracking-[-0.005em]" style={{ color: "var(--muted)" }}>
+                {connection.isAdmin ? t(lang, "adminOn") : t(lang, "adminOff")}
+                {connection.coreFound ? "" : ` ? ${t(lang, "coreMissing")}`}
+              </p>
+            </div>
+          </div>
         </section>
-        <p className="px-1 text-xs" style={{ color: "var(--faint)" }}>
-          {connection.isAdmin ? t(lang, "adminOn") : t(lang, "adminOff")}
-          {connection.coreFound ? "" : ` · ${t(lang, "coreMissing")}`}
-        </p>
       </div>
     </div>
   );
@@ -332,4 +370,3 @@ function OverlayHotkey({ value, lang, onSave }: { value: string; lang: Language;
     </button>
   );
 }
-

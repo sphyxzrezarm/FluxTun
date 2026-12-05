@@ -184,7 +184,7 @@ export function AddConfigurationModal() {
             transition={{ duration: 0.22, ease: [0.22, 1, 0.36, 1] }}
             onClick={(event) => event.stopPropagation()}
           >
-            <h2 id="add-config-title" className="text-base font-semibold">
+            <h2 id="add-config-title" className="text-[17px] font-semibold leading-[1.3] tracking-[-0.015em]" style={{ fontFamily: '"SF Pro Display", "SF Pro", -apple-system, BlinkMacSystemFont, "Segoe UI", sans-serif' }}>
               {t(lang, "addConfiguration")}
             </h2>
             <div className="seg mt-4 flex-wrap">
@@ -276,7 +276,7 @@ export function AddConfigurationModal() {
                 </>
               ) : null}
               {kind === "qr" ? (
-                <div className="glass rounded-xl border border-white/10 p-3">
+                <div className="rounded-[14px] border p-3" style={{ borderColor: "var(--border)", background: "var(--surface-2)" }}>
                   <button type="button" className="secondary w-full" onClick={() => fileRef.current?.click()}>
                     {t(lang, "qrImage")}
                   </button>

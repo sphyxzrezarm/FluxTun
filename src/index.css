@@ -32,12 +32,81 @@
   font-display: swap;
 }
 
+@font-face {
+  font-family: "SF Pro Text";
+  src: url("./assets/fonts/sf-pro-display-regular.woff2") format("woff2");
+  font-weight: 400;
+  font-style: normal;
+  font-display: swap;
+}
+
+@font-face {
+  font-family: "SF Pro Text";
+  src: url("./assets/fonts/sf-pro-display-medium.woff2") format("woff2");
+  font-weight: 500;
+  font-style: normal;
+  font-display: swap;
+}
+
+@font-face {
+  font-family: "SF Pro Text";
+  src: url("./assets/fonts/sf-pro-display-semibold.woff2") format("woff2");
+  font-weight: 600;
+  font-style: normal;
+  font-display: swap;
+}
+
+@font-face {
+  font-family: "SF Pro Text";
+  src: url("./assets/fonts/sf-pro-display-bold.woff2") format("woff2");
+  font-weight: 700;
+  font-style: normal;
+  font-display: swap;
+}
+
+@font-face {
+  font-family: "SF Pro Display";
+  src: url("./assets/fonts/sf-pro-display-regular.woff2") format("woff2");
+  font-weight: 400;
+  font-style: normal;
+  font-display: swap;
+}
+
+@font-face {
+  font-family: "SF Pro Display";
+  src: url("./assets/fonts/sf-pro-display-medium.woff2") format("woff2");
+  font-weight: 500;
+  font-style: normal;
+  font-display: swap;
+}
+
+@font-face {
+  font-family: "SF Pro Display";
+  src: url("./assets/fonts/sf-pro-display-semibold.woff2") format("woff2");
+  font-weight: 600;
+  font-style: normal;
+  font-display: swap;
+}
+
+@font-face {
+  font-family: "SF Pro Display";
+  src: url("./assets/fonts/sf-pro-display-bold.woff2") format("woff2");
+  font-weight: 700;
+  font-style: normal;
+  font-display: swap;
+}
+
 :root {
   color-scheme: dark;
-  font-family: "SF Pro", -apple-system, BlinkMacSystemFont, "Segoe UI", sans-serif;
+  font-family: "SF Pro Text", "SF Pro", -apple-system, BlinkMacSystemFont, "Segoe UI", sans-serif;
   font-synthesis: none;
   text-rendering: optimizeLegibility;
   -webkit-font-smoothing: antialiased;
+  -moz-osx-font-smoothing: grayscale;
+  font-feature-settings: "kern" 1, "liga" 1, "calt" 1;
+  font-size: 14px;
+  line-height: 1.35;
+  letter-spacing: -0.01em;
 }
 
 html,
@@ -47,8 +116,18 @@ body,
   margin: 0;
   background: transparent;
   overflow: hidden;
-  font-family: "SF Pro", -apple-system, BlinkMacSystemFont, "Segoe UI", sans-serif;
+  font-family: "SF Pro Text", "SF Pro", -apple-system, BlinkMacSystemFont, "Segoe UI", sans-serif;
   -webkit-font-smoothing: antialiased;
+  -moz-osx-font-smoothing: grayscale;
+  text-rendering: optimizeLegibility;
+  font-feature-settings: "kern" 1, "liga" 1, "calt" 1;
+}
+
+body {
+  font-size: 14px;
+  font-weight: 500;
+  line-height: 1.35;
+  letter-spacing: -0.01em;
 }
 
 html.overlay-mode,
@@ -127,20 +206,78 @@ button {
 .shell[data-accent="rose"] { --accent: #fb7185; --accent-2: #c4b5fd; }
 .shell[data-accent="amber"] { --accent: #fbbf24; --accent-2: #fb7185; }
 
+.shell[data-theme="dark"] {
+  --bg: #0A0B0F;
+  --bg-top: #151723;
+  --bg-bottom: #0A0B0F;
+  --surface: rgba(22, 24, 33, 0.75);
+  --surface-solid: #161821;
+  --surface-2: rgba(255, 255, 255, 0.06);
+  --border: rgba(255, 255, 255, 0.08);
+  --stroke: rgba(255, 255, 255, 0.1);
+  --text: #F5F5F7;
+  --muted: rgba(235, 235, 245, 0.6);
+  --muted-2: rgba(235, 235, 245, 0.35);
+  --danger: #FF453A;
+  --shadow: rgba(0, 0, 0, 0.35);
+  --overlay: rgba(10, 11, 15, 0.55);
+  --menu-glass: rgba(30, 32, 42, 0.92);
+  --menu-glass-top: rgba(52, 54, 66, 0.72);
+  --menu-outline: rgba(255, 255, 255, 0.1);
+  --menu-option: rgba(255, 255, 255, 0.055);
+  --menu-option-hover: rgba(255, 255, 255, 0.12);
+  --menu-shadow: 0 18px 44px rgba(0, 0, 0, 0.45), 0 0 0 0.5px rgba(255, 255, 255, 0.08) inset;
+  --menu-scroll-track: rgba(255, 255, 255, 0.06);
+  --menu-scroll-thumb: rgba(255, 255, 255, 0.24);
+  --icon-btn-bg: rgba(255, 255, 255, 0.06);
+  --icon-btn-border: rgba(255, 255, 255, 0.1);
+  --icon-btn-color: #D1D1D6;
+  --icon-btn-hover-bg: rgba(255, 255, 255, 0.12);
+  --icon-btn-hover-border: rgba(255, 255, 255, 0.18);
+  --icon-btn-hover-color: #F5F5F7;
+  --icon-btn-danger-bg: rgba(255, 69, 58, 0.1);
+  --icon-btn-danger-border: rgba(255, 69, 58, 0.24);
+  --icon-btn-danger-color: #f0a8a4;
+  --icon-btn-danger-hover-bg: rgba(255, 69, 58, 0.18);
+  --icon-btn-danger-hover-border: rgba(255, 69, 58, 0.38);
+  --icon-btn-danger-hover-color: #ffd4d1;
+}
+
 .shell[data-theme="light"] {
-  --text: #1c2030;
-  --muted: rgba(28, 32, 48, 0.64);
-  --faint: rgba(28, 32, 48, 0.4);
-  --glass: rgba(255, 255, 255, 0.55);
-  --glass-strong: rgba(255, 255, 255, 0.72);
-  --panel: rgba(255, 255, 255, 0.95);
-  --stroke: rgba(15, 23, 42, 0.12);
-  --shadow: 0 1px 2px 0 rgb(15 23 42 / 0.06);
-  color-scheme: light;
-  background-color: rgba(244, 246, 255, 0.96);
-  background-image:
-    radial-gradient(120% 70% at 0% -10%, color-mix(in srgb, var(--accent) 34%, white), transparent 54%),
-    radial-gradient(90% 60% at 100% 100%, color-mix(in srgb, var(--accent-2) 28%, white), transparent 48%);
+  --bg: #F2F2F7;
+  --bg-top: #FFFFFF;
+  --bg-bottom: #F2F2F7;
+  --surface: rgba(255, 255, 255, 0.85);
+  --surface-solid: #FFFFFF;
+  --surface-2: rgba(0, 0, 0, 0.04);
+  --border: rgba(0, 0, 0, 0.06);
+  --stroke: rgba(0, 0, 0, 0.08);
+  --text: #1C1C1E;
+  --muted: rgba(60, 60, 67, 0.6);
+  --muted-2: rgba(60, 60, 67, 0.4);
+  --danger: #FF3B30;
+  --shadow: rgba(0, 0, 0, 0.08);
+  --overlay: rgba(0, 0, 0, 0.28);
+  --menu-glass: rgba(255, 255, 255, 0.94);
+  --menu-glass-top: rgba(255, 255, 255, 0.98);
+  --menu-outline: rgba(0, 0, 0, 0.08);
+  --menu-option: rgba(0, 0, 0, 0.03);
+  --menu-option-hover: rgba(0, 0, 0, 0.06);
+  --menu-shadow: 0 18px 44px rgba(0, 0, 0, 0.12), 0 0 0 0.5px rgba(0, 0, 0, 0.06) inset;
+  --menu-scroll-track: rgba(0, 0, 0, 0.06);
+  --menu-scroll-thumb: rgba(0, 0, 0, 0.2);
+  --icon-btn-bg: rgba(0, 0, 0, 0.04);
+  --icon-btn-border: rgba(0, 0, 0, 0.08);
+  --icon-btn-color: #3A3A3C;
+  --icon-btn-hover-bg: rgba(0, 0, 0, 0.08);
+  --icon-btn-hover-border: rgba(0, 0, 0, 0.14);
+  --icon-btn-hover-color: #1C1C1E;
+  --icon-btn-danger-bg: rgba(255, 59, 48, 0.08);
+  --icon-btn-danger-border: rgba(255, 59, 48, 0.2);
+  --icon-btn-danger-color: #D70015;
+  --icon-btn-danger-hover-bg: rgba(255, 59, 48, 0.14);
+  --icon-btn-danger-hover-border: rgba(255, 59, 48, 0.32);
+  --icon-btn-danger-hover-color: #C5000F;
 }
 
 .shell[data-theme="light"] .glass {
@@ -1097,34 +1234,46 @@ button {
   border: 0;
   background: transparent;
   text-align: left;
+  cursor: pointer;
 }
 
 .knob {
-  width: 42px;
+  width: 44px;
   height: 26px;
   border-radius: 999px;
-  background: rgba(255, 255, 255, 0.14);
-  border: 1px solid var(--stroke);
+  background: rgba(120, 120, 128, 0.32);
+  border: none;
   position: relative;
   flex: none;
+  padding: 2px;
+  transition: background-color 0.2s ease;
+  box-sizing: border-box;
 }
 
 .knob i {
   position: absolute;
   top: 2px;
   left: 2px;
-  width: 20px;
-  height: 20px;
+  width: 22px;
+  height: 22px;
   border-radius: 999px;
-  background: white;
-  transition: transform 0.18s ease;
+  background: #FFFFFF;
+  box-shadow: 0 2px 6px rgba(0, 0, 0, 0.25);
+  transition: transform 0.2s ease;
 }
 
 .switch.on .knob {
   background: var(--accent);
 }
 
-.switch.on .knob i { transform: translateX(16px); }
+.switch.on .knob i { transform: translateX(18px); }
+
+.shell[data-theme="monochrome"] .switch.on .knob {
+  background: #FFFFFF;
+}
+.shell[data-theme="monochrome"] .switch.on .knob i {
+  background: #000000;
+}
 
 .seg {
   display: flex;
@@ -1975,23 +2124,40 @@ button {
    silver/white controls. No colored gradients or glows anywhere.
    ========================================================================== */
 .shell[data-theme="monochrome"] {
-  --text: #f4f4f5;
-  --muted: rgba(244, 244, 245, 0.62);
-  --faint: rgba(244, 244, 245, 0.38);
-  --glass: rgba(255, 255, 255, 0.04);
-  --glass-strong: rgba(8, 8, 8, 0.88);
-  --panel: rgba(6, 6, 6, 0.97);
-  --stroke: rgba(255, 255, 255, 0.15);
-  --shadow: 0 18px 40px rgba(0, 0, 0, 0.55);
-  --accent: #ffffff;
-  --accent-2: #d4d4d4;
-  --good: #ffffff;
-  --mid: #d6d6d6;
-  --slow: #a8a8a8;
-  --bad: #8f8f8f;
-  color-scheme: dark;
-  background-color: #050505;
-  background-image: none;
+  --bg: #000000;
+  --bg-top: #0A0A0A;
+  --bg-bottom: #000000;
+  --surface: rgba(18, 18, 20, 0.85);
+  --surface-solid: #121214;
+  --surface-2: rgba(255, 255, 255, 0.06);
+  --border: rgba(255, 255, 255, 0.1);
+  --stroke: rgba(255, 255, 255, 0.14);
+  --text: #F5F5F7;
+  --muted: rgba(235, 235, 245, 0.6);
+  --muted-2: rgba(235, 235, 245, 0.35);
+  --danger: #FF453A;
+  --shadow: rgba(0, 0, 0, 0.5);
+  --overlay: rgba(0, 0, 0, 0.6);
+  --menu-glass: rgba(28, 28, 30, 0.94);
+  --menu-glass-top: rgba(44, 44, 46, 0.8);
+  --menu-outline: rgba(255, 255, 255, 0.12);
+  --menu-option: rgba(255, 255, 255, 0.06);
+  --menu-option-hover: rgba(255, 255, 255, 0.12);
+  --menu-shadow: 0 18px 44px rgba(0, 0, 0, 0.6), 0 0 0 0.5px rgba(255, 255, 255, 0.1) inset;
+  --menu-scroll-track: rgba(255, 255, 255, 0.06);
+  --menu-scroll-thumb: rgba(255, 255, 255, 0.28);
+  --icon-btn-bg: rgba(255, 255, 255, 0.06);
+  --icon-btn-border: rgba(255, 255, 255, 0.12);
+  --icon-btn-color: #D1D1D6;
+  --icon-btn-hover-bg: rgba(255, 255, 255, 0.12);
+  --icon-btn-hover-border: rgba(255, 255, 255, 0.2);
+  --icon-btn-hover-color: #F5F5F7;
+  --icon-btn-danger-bg: rgba(255, 69, 58, 0.12);
+  --icon-btn-danger-border: rgba(255, 69, 58, 0.26);
+  --icon-btn-danger-color: #f0a8a4;
+  --icon-btn-danger-hover-bg: rgba(255, 69, 58, 0.2);
+  --icon-btn-danger-hover-border: rgba(255, 69, 58, 0.4);
+  --icon-btn-danger-hover-color: #ffd4d1;
 }
 
 .shell[data-theme="monochrome"] .dialog-backdrop { background: rgba(0, 0, 0, 0.6); }
@@ -2118,3 +2284,182 @@ button {
 }
 .shell[data-theme="monochrome"] .swatch svg { color: #050505; }
 .shell[data-theme="monochrome"] .win-btn.close:hover { background: #ffffff; color: #000000; }
+
+/* Apple HIG surface refinements */
+.shell[data-theme="dark"] .glass,
+.shell[data-theme="monochrome"] .glass {
+  background: var(--surface);
+  border: 1px solid var(--border);
+  box-shadow: 0 8px 32px rgba(0, 0, 0, 0.35);
+  backdrop-filter: blur(24px) saturate(140%);
+  -webkit-backdrop-filter: blur(24px) saturate(140%);
+}
+.shell[data-theme="light"] .glass {
+  background: rgba(255, 255, 255, 0.85);
+  border: 1px solid rgba(0, 0, 0, 0.06);
+  box-shadow: 0 4px 20px rgba(0, 0, 0, 0.04);
+  backdrop-filter: blur(24px) saturate(140%);
+  -webkit-backdrop-filter: blur(24px) saturate(140%);
+}
+.shell[data-theme="monochrome"] .glass {
+  background: rgba(18, 18, 20, 0.85);
+  border: 1px solid rgba(255, 255, 255, 0.1);
+  box-shadow: 0 8px 32px rgba(0, 0, 0, 0.45);
+}
+
+.shell .sidebar {
+  background: color-mix(in srgb, var(--surface-solid) 72%, transparent);
+  border: 1px solid var(--border);
+  backdrop-filter: blur(24px) saturate(140%);
+  -webkit-backdrop-filter: blur(24px) saturate(140%);
+  border-radius: 22px;
+}
+.shell[data-theme="light"] .sidebar {
+  background: rgba(255, 255, 255, 0.78);
+  border: 1px solid rgba(0, 0, 0, 0.06);
+  box-shadow: 0 4px 20px rgba(0, 0, 0, 0.04);
+}
+.shell[data-theme="dark"] .sidebar {
+  background: rgba(22, 24, 33, 0.72);
+  border: 1px solid rgba(255, 255, 255, 0.08);
+  box-shadow: 0 8px 32px rgba(0, 0, 0, 0.35);
+}
+.shell[data-theme="monochrome"] .sidebar {
+  background: rgba(18, 18, 20, 0.82);
+  border: 1px solid rgba(255, 255, 255, 0.1);
+  box-shadow: 0 8px 32px rgba(0, 0, 0, 0.45);
+}
+
+.settings-card {
+  border-radius: 18px;
+  background: var(--surface);
+  border: 1px solid var(--border);
+  backdrop-filter: blur(24px) saturate(140%);
+  -webkit-backdrop-filter: blur(24px) saturate(140%);
+}
+.shell[data-theme="dark"] .settings-card { box-shadow: 0 8px 32px rgba(0,0,0,0.35); }
+.shell[data-theme="light"] .settings-card { background: rgba(255,255,255,0.85); border-color: rgba(0,0,0,0.06); box-shadow: 0 4px 20px rgba(0,0,0,0.04); }
+.shell[data-theme="monochrome"] .settings-card { background: rgba(18,18,20,0.85); border-color: rgba(255,255,255,0.10); box-shadow: 0 8px 32px rgba(0,0,0,0.45); }
+
+.settings-card .settings-row + .settings-row {
+  border-top: 1px solid var(--border);
+}
+.shell[data-theme="dark"] .settings-card .settings-row + .settings-row,
+.shell[data-theme="monochrome"] .settings-card .settings-row + .settings-row { border-top-color: rgba(255,255,255,0.07); }
+.shell[data-theme="light"] .settings-card .settings-row + .settings-row { border-top-color: rgba(0,0,0,0.06); }
+
+.server-row, .rule-row {
+  border-radius: 14px;
+  border: 1px solid var(--border);
+  background: var(--surface);
+  backdrop-filter: blur(20px) saturate(130%);
+  -webkit-backdrop-filter: blur(20px) saturate(130%);
+}
+.shell[data-theme="dark"] .server-row, .shell[data-theme="dark"] .rule-row { box-shadow: 0 4px 16px rgba(0,0,0,0.2); }
+.shell[data-theme="light"] .server-row, .shell[data-theme="light"] .rule-row { background: rgba(255,255,255,0.85); border-color: rgba(0,0,0,0.06); box-shadow: 0 2px 10px rgba(0,0,0,0.04); }
+.shell[data-theme="monochrome"] .server-row, .shell[data-theme="monochrome"] .rule-row { background: rgba(18,18,20,0.85); border-color: rgba(255,255,255,0.10); }
+
+.dialog {
+  border-radius: 22px;
+  background: color-mix(in srgb, var(--surface-solid) 90%, transparent);
+  border: 1px solid var(--border);
+  backdrop-filter: blur(24px) saturate(140%);
+  -webkit-backdrop-filter: blur(24px) saturate(140%);
+}
+.shell[data-theme="dark"] .dialog { background: rgba(28, 30, 38, 0.92); box-shadow: 0 16px 48px rgba(0,0,0,0.45); }
+.shell[data-theme="light"] .dialog { background: rgba(255,255,255,0.96); border-color: rgba(0,0,0,0.06); box-shadow: 0 12px 40px rgba(0,0,0,0.12); }
+.shell[data-theme="monochrome"] .dialog { background: rgba(24,24,26,0.96); border-color: rgba(255,255,255,0.10); box-shadow: 0 16px 48px rgba(0,0,0,0.6); }
+
+.primary {
+  border-radius: 12px;
+}
+.secondary {
+  border-radius: 12px;
+}
+
+.nav-item {
+  display: flex;
+  align-items: center;
+  gap: 10px;
+  width: 100%;
+  border-radius: 11px;
+  height: 36px;
+  padding: 0 12px;
+  border: 1px solid transparent;
+  background: transparent;
+  color: var(--muted);
+  font-size: 14px;
+  font-weight: 500;
+  line-height: 1.35;
+  letter-spacing: -0.01em;
+  transition: background-color 0.18s ease, color 0.18s ease;
+}
+.nav-item:hover {
+  background: var(--surface-2);
+  color: var(--text);
+}
+.nav-item.active {
+  background: color-mix(in srgb, var(--accent) 14%, transparent);
+  color: var(--text);
+  border-color: color-mix(in srgb, var(--accent) 18%, transparent);
+}
+.shell[data-theme="light"] .nav-item.active {
+  background: color-mix(in srgb, var(--accent) 10%, white);
+}
+
+.page-title, .text-lg.font-semibold {
+  font-family: "SF Pro Display", "SF Pro", -apple-system, BlinkMacSystemFont, "Segoe UI", sans-serif;
+  letter-spacing: -0.025em;
+}
+
+.settings-divider {
+  height: 1px;
+  background: rgba(255, 255, 255, 0.07);
+}
+.shell[data-theme="light"] .settings-divider {
+  background: rgba(0, 0, 0, 0.06);
+}
+.shell[data-theme="monochrome"] .settings-divider {
+  background: rgba(255, 255, 255, 0.07);
+}
+.settings-section-title {
+  font-family: "SF Pro Text", "SF Pro", -apple-system, BlinkMacSystemFont, "Segoe UI", sans-serif;
+}
+.settings-card .settings-row {
+  min-height: 44px;
+}
+
+.tabular-nums,
+.stat-value,
+.stat-sub,
+.ping,
+.ip,
+.hero-meta,
+.meta-value,
+.connect-time,
+.foot-row,
+.overlay-pill {
+  font-variant-numeric: tabular-nums;
+}
+
+.side-nav button {
+  border-radius: 11px;
+  min-height: 36px;
+  padding: 0 12px;
+  font-size: 14px;
+  font-weight: 500;
+  letter-spacing: -0.01em;
+}
+.side-nav button.active {
+  background: color-mix(in srgb, var(--accent) 14%, transparent);
+  color: var(--text);
+}
+.shell[data-theme="light"] .side-nav button.active {
+  background: color-mix(in srgb, var(--accent) 10%, white);
+}
+.side-status {
+  border-radius: 12px;
+}
+.import-btn, .support-btn, .qr-btn {
+  border-radius: 12px;
+}

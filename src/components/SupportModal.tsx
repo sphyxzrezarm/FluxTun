@@ -42,7 +42,7 @@ export function SupportModal() {
           <motion.div
             role="dialog"
             aria-labelledby="support-title"
-            className="mx-4 w-full max-w-md rounded-2xl border border-white/15 bg-[var(--panel)] p-5 shadow-2xl backdrop-blur-2xl"
+            className="dialog mx-4 w-full max-w-md p-5"
             initial={{ opacity: 0, y: 16, scale: 0.97 }}
             animate={{ opacity: 1, y: 0, scale: 1 }}
             exit={{ opacity: 0, y: 12, scale: 0.98 }}
@@ -51,11 +51,11 @@ export function SupportModal() {
           >
             <div className="mb-3 flex items-center gap-2 text-[var(--text)]">
               <Coffee className="h-5 w-5 text-[var(--accent)]" strokeWidth={1.8} />
-              <h2 id="support-title" className="text-base font-semibold">
+              <h2 id="support-title" className="text-[17px] font-semibold leading-[1.3] tracking-[-0.015em]" style={{ fontFamily: '"SF Pro Display", "SF Pro", -apple-system, BlinkMacSystemFont, "Segoe UI", sans-serif' }}>
                 {t(lang, "supportTitle")}
               </h2>
             </div>
-            <p className="text-sm leading-relaxed" style={{ color: "var(--muted)" }}>
+            <p className="text-[12.5px] leading-[1.45] tracking-[-0.005em]" style={{ color: "var(--muted)" }}>
               {t(lang, "supportBody")}
             </p>
             {hasWays ? (
@@ -110,7 +110,7 @@ function CopyField({
   onCopy: () => void;
 }) {
   return (
-    <div className="glass rounded-xl border border-white/10 p-2.5">
+    <div className="rounded-[14px] border p-2.5" style={{ borderColor: "var(--border)", background: "var(--surface-2)" }}>
       <span className="mb-1.5 block text-xs" style={{ color: "var(--muted)" }}>
         {label}
       </span>

@@ -69,12 +69,12 @@ export function HomeView() {
         <div className="hero glass">
           <ConnectButton status={status} onClick={() => void (status === "connected" ? disconnect() : connect())} />
           <div className="hero-copy min-w-0 px-5">
-            <div className="flex items-center gap-2 text-sm">
+            <div className="flex items-center gap-2 text-[12px] font-semibold leading-[1.3] tracking-[-0.005em]" style={{ color: "var(--muted)" }}>
               <span className={`status-dot ${status === "connected" ? "on" : status === "connecting" ? "busy" : status === "error" ? "bad" : ""}`} />
               <span>{label}</span>
             </div>
-            <div className="timer tabular-nums text-[22px]">{formatDuration(elapsed)}</div>
-            <div className="text-xs" style={{ color: "var(--muted)" }}>
+            <div className="timer text-[24px] font-bold leading-[1.2] tracking-[-0.025em]" style={{ fontFamily: '"SF Pro Display", "SF Pro", -apple-system, BlinkMacSystemFont, "Segoe UI", sans-serif', fontVariantNumeric: "tabular-nums" }}>{formatDuration(elapsed)}</div>
+            <div className="text-[12.5px] leading-[1.35] tracking-[-0.005em]" style={{ color: "var(--muted)", opacity: 0.85 }}>
               {status === "connected" ? t(lang, "tapToDisconnect") : t(lang, "tapToConnect")}
             </div>
           </div>
