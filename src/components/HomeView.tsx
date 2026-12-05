@@ -1,4 +1,5 @@
 import { useEffect, useState } from "react";
+import { X } from "lucide-react";
 import { ConnectButton } from "./ConnectButton";
 import { CountryFlag } from "./CountryFlag";
 import { ActivityIcon, ChevronRight, DownIcon, RefreshCwIcon, UpIcon } from "./Icons";
@@ -111,7 +112,11 @@ export function HomeView() {
               )}
             </span>
             <span className="ml-auto flex shrink-0 items-center gap-2.5">
-              {server ? <span className={`ping ${pingTone(server.pingMs)}`}>{formatPing(server.pingMs)}</span> : null}
+              {server ? (
+                <span className={`ping ${pingTone(server.pingMs)}`}>
+                  {server.pingMs == null ? "—" : server.pingMs <= 0 ? <X className="ping-x h-3.5 w-3.5 shrink-0" aria-label="timeout" /> : formatPing(server.pingMs)}
+                </span>
+              ) : null}
               <ChevronRight className="chevron h-4 w-4 text-white/50 transition-transform group-hover:translate-x-0.5" />
             </span>
           </button>
@@ -268,7 +273,9 @@ function QuickRow({
         <span className="block truncate text-sm font-semibold">{displayName(server.name)}</span>
         <span className="block truncate text-xs" style={{ color: "var(--muted)" }}>{server.label}</span>
       </span>
-      <span className={`ping ${busy ? "none" : pingTone(server.pingMs)}`}>{busy ? <i className="ping-spinner" /> : formatPing(server.pingMs)}</span>
+      <span className={`ping ${busy ? "none" : pingTone(server.pingMs)}`}>
+        {busy ? <i className="ping-spinner" /> : server.pingMs == null ? "—" : server.pingMs <= 0 ? <X className="ping-x h-3.5 w-3.5 shrink-0" aria-label="timeout" /> : formatPing(server.pingMs)}
+      </span>
     </button>
   );
 }

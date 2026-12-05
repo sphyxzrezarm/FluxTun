@@ -23,7 +23,7 @@ export function formatDuration(ms: number): string {
 
 export function pingTone(ms: number | null | undefined): "none" | "good" | "mid" | "slow" | "bad" {
   if (ms == null) return "none";
-  if (ms < 0) return "bad";
+  if (ms <= 0) return "bad";
   if (ms < 80) return "good";
   if (ms < 160) return "mid";
   if (ms < 300) return "slow";
@@ -32,7 +32,7 @@ export function pingTone(ms: number | null | undefined): "none" | "good" | "mid"
 
 export function formatPing(ms: number | null | undefined): string {
   if (ms == null) return "—";
-  if (ms < 0) return "×";
+  if (ms <= 0) return "×";
   return `${ms} ms`;
 }
 

@@ -1,5 +1,5 @@
 import { AnimatePresence, motion } from "framer-motion";
-import { ChevronDown } from "lucide-react";
+import { ChevronDown, X } from "lucide-react";
 import { useCallback, useEffect, useState } from "react";
 import { CountryFlag } from "./CountryFlag";
 import { ActivityIcon, RefreshCwIcon } from "./Icons";
@@ -376,7 +376,15 @@ function PingBadge({ server, onPing, pingLabel }: { server: ServerView; onPing: 
   const busy = useApp((store) => store.pingingIds.includes(server.id));
   return (
     <button className={`ping ${busy ? "none" : pingTone(server.pingMs)}`} onClick={onPing} title={pingLabel}>
-      {busy ? <i className="ping-spinner" /> : formatPing(server.pingMs)}
+      {busy ? (
+        <i className="ping-spinner" />
+      ) : server.pingMs == null ? (
+        "—"
+      ) : server.pingMs <= 0 ? (
+        <X className="ping-x h-3.5 w-3.5 shrink-0" aria-label="timeout" />
+      ) : (
+        formatPing(server.pingMs)
+      )}
     </button>
   );
 }

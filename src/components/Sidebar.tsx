@@ -1,17 +1,18 @@
-import { Coffee, Plus } from "lucide-react";
-import { HomeIcon, LogsIcon, RouteIcon, ServersIcon, SettingsIcon } from "./Icons";
+import type { ComponentType } from "react";
+import { Coffee, Plus, Settings } from "lucide-react";
+import { HomeIcon, LogsIcon, RouteIcon, ServersIcon } from "./Icons";
 import { ModeSwitch } from "./ModeSwitch";
 import { QrButton } from "./QrButton";
 import { t } from "../lib/i18n";
 import { useApp } from "../store/useApp";
 import type { Tab } from "../types";
 
-const items: Array<{ id: Tab; icon: typeof HomeIcon; label: "navHome" | "navServers" | "navRouting" | "navLogs" | "settings" }> = [
+const items: Array<{ id: Tab; icon: ComponentType<{ className?: string }>; label: "navHome" | "navServers" | "navRouting" | "navLogs" | "settings" }> = [
   { id: "home", icon: HomeIcon, label: "navHome" },
   { id: "servers", icon: ServersIcon, label: "navServers" },
   { id: "routing", icon: RouteIcon, label: "navRouting" },
   { id: "logs", icon: LogsIcon, label: "navLogs" },
-  { id: "settings", icon: SettingsIcon, label: "settings" },
+  { id: "settings", icon: Settings, label: "settings" },
 ];
 
 export function Sidebar() {
@@ -43,9 +44,13 @@ export function Sidebar() {
             const Icon = item.icon;
             return (
               <button key={item.id} className={tab === item.id ? "active" : ""} onClick={() => setTab(item.id)}>
-                <Icon width={18} height={18} />
+                <Icon className="w-4 h-4 shrink-0" />
                 <span className="whitespace-nowrap">{t(lang, item.label)}</span>
-                {item.id === "servers" ? <em>{state.servers.filter((server) => !server.info && !server.isDivider).length}</em> : null}
+                {item.id === "servers" ? (
+                  <em className="ml-auto inline-flex items-center justify-center min-w-[24px] h-[20px] px-1.5 rounded-full text-[11px] font-semibold leading-none tabular-nums shrink-0">
+                    {state.servers.filter((server) => !server.info && !server.isDivider).length}
+                  </em>
+                ) : null}
               </button>
             );
           })}
@@ -54,13 +59,13 @@ export function Sidebar() {
       <div className="side-foot shrink-0 mt-5 space-y-2" style={{ borderTop: "1px solid var(--border)" }}>
         <ModeSwitch />
         <div className="flex items-center gap-2">
-          <button className="import-btn glass-pill h-9 min-w-0 flex-1 px-3.5 text-[13px] font-medium flex items-center justify-center gap-1.5" onClick={() => setImport(true)}>
+          <button className="import-btn glass-pill h-10 px-4 text-[13.5px] font-semibold flex-1 whitespace-nowrap flex items-center justify-center gap-1.5" onClick={() => setImport(true)}>
             <Plus className="h-3.5 w-3.5 shrink-0" strokeWidth={2} />
             <span className="truncate">{t(lang, "addShort")}</span>
           </button>
-          <QrButton className="glass-pill w-9 h-9 shrink-0 !rounded-full" />
+          <QrButton className="glass-pill w-10 h-10 shrink-0 !rounded-full" />
         </div>
-        <button type="button" className="support-btn glass-pill w-full h-9 px-3.5 text-[13px] font-medium flex items-center justify-center gap-1.5" onClick={() => setSupport(true)}>
+        <button type="button" className="support-btn glass-pill w-full h-10 px-4 text-[13.5px] font-semibold whitespace-nowrap flex items-center justify-center gap-1.5" onClick={() => setSupport(true)}>
           <Coffee className="h-4 w-4 shrink-0" strokeWidth={1.8} />
           <span className="min-w-0 truncate">{t(lang, "supportProject")}</span>
         </button>

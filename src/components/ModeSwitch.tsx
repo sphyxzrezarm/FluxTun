@@ -7,13 +7,13 @@ export function ModeSwitch() {
   const lang = useApp((store) => store.state.settings.language);
   const busy = useApp((store) => store.state.connection.status === "connecting");
   return (
-    <div className="mode-switch" role="tablist">
+    <div className="mode-switch h-10 p-1 rounded-full" role="tablist">
       {(["system", "tun"] as const).map((item) => (
         <button
           key={item}
           role="tab"
           aria-selected={mode === item}
-          className={mode === item ? "active" : ""}
+          className={`text-[13.5px] font-semibold tracking-[-0.01em]${mode === item ? " active" : ""}`}
           disabled={busy}
           onClick={() => void setMode(item)}
         >
