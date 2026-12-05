@@ -75,7 +75,7 @@ export function SettingsView() {
       <div className="list">
         <section>
           <div className="settings-section-title px-1 pb-2 text-[12px] font-semibold leading-[1.3] tracking-[-0.005em]" style={{ color: "var(--muted)", opacity: 0.85 }}>
-            {lang === "ru" ? "??????? ???" : "Appearance"}
+            {lang === "ru" ? "Внешний вид" : "Appearance"}
           </div>
           <div className="settings-card rounded-[18px] overflow-hidden">
             <div className="settings-row px-4 py-3.5">
@@ -134,7 +134,7 @@ export function SettingsView() {
               <div className="seg">
                 {(["ru", "en"] as Language[]).map((language) => (
                   <button key={language} className={settings.language === language ? "active" : ""} onClick={() => void patch({ language })}>
-                    {language === "ru" ? "???????" : "English"}
+                    {language === "ru" ? "Русский" : "English"}
                   </button>
                 ))}
               </div>
@@ -144,7 +144,7 @@ export function SettingsView() {
 
         <section>
           <div className="settings-section-title px-1 pb-2 text-[12px] font-semibold leading-[1.3] tracking-[-0.005em]" style={{ color: "var(--muted)", opacity: 0.85 }}>
-            {lang === "ru" ? "????????? ? ????" : "Behavior & network"}
+            {lang === "ru" ? "Поведение и сеть" : "Behavior & network"}
           </div>
           <div className="settings-card rounded-[18px] overflow-hidden">
             <div className="settings-row px-4 py-3.5">
@@ -229,7 +229,7 @@ export function SettingsView() {
 
         <section>
           <div className="settings-section-title px-1 pb-2 text-[12px] font-semibold leading-[1.3] tracking-[-0.005em]" style={{ color: "var(--muted)", opacity: 0.85 }}>
-            {lang === "ru" ? "? ????????? ? ??????????" : "About & updates"}
+            {lang === "ru" ? "О программе и обновлениях" : "About & updates"}
           </div>
           <div className="settings-card rounded-[18px] overflow-hidden">
             <div className="settings-row px-4 py-3.5 update-setting">

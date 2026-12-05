@@ -34,7 +34,7 @@ export function Sidebar() {
         <span className={connected ? "side-status-dot on" : "side-status-dot"} aria-hidden />
         <span className="min-w-0 truncate text-[12.5px] font-medium" style={{ fontVariantNumeric: "tabular-nums" }}>{statusText}</span>
       </div>
-      <nav className="side-nav side-nav-top no-scrollbar flex-1 overflow-y-auto min-h-0">
+      <nav className="side-nav side-nav-top no-scrollbar overflow-y-auto min-h-0">
         <div className="px-1 pb-1.5 text-[11px] font-semibold uppercase tracking-[0.02em]" style={{ color: "var(--muted)", opacity: 0.7 }}>
           {lang === "ru" ? "Меню" : "Menu"}
         </div>
@@ -51,7 +51,7 @@ export function Sidebar() {
           })}
         </div>
       </nav>
-      <div className="side-foot shrink-0 mt-4 pt-3 space-y-2" style={{ borderTop: "1px solid var(--border)" }}>
+      <div className="side-foot shrink-0 mt-5 space-y-2" style={{ borderTop: "1px solid var(--border)" }}>
         <ModeSwitch />
         <div className="flex items-center gap-2">
           <button className="import-btn glass-pill h-9 min-w-0 flex-1 px-3.5 text-[13px] font-medium flex items-center justify-center gap-1.5" onClick={() => setImport(true)}>
@@ -64,9 +64,9 @@ export function Sidebar() {
           <Coffee className="h-4 w-4 shrink-0" strokeWidth={1.8} />
           <span className="min-w-0 truncate">{t(lang, "supportProject")}</span>
         </button>
-        <div className="side-version tabular-nums px-1 text-[11px]" style={{ color: "var(--muted)" }} title={`FluxTun v${state.appVersion}`}>
-          v{state.appVersion}
-        </div>
+      </div>
+      <div className="side-version tabular-nums px-1 text-[11px] mt-auto pt-3" style={{ color: "var(--muted)" }} title={`FluxTun v${state.appVersion}`}>
+        v{state.appVersion}
       </div>
     </aside>
   );

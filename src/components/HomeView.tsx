@@ -133,7 +133,7 @@ export function HomeView() {
       <section className="telemetry">
         <div className="section-label">{t(lang, "telemetry")}</div>
         <div className="grid grid-cols-2 gap-3">
-          <article className="speed-card down glass h-[68px]">
+          <article className="speed-card down glass h-[46px]">
             <div className="speed-meta">
               <DownIcon width={14} height={14} />
               <span>{t(lang, "download")}</span>
@@ -141,7 +141,7 @@ export function HomeView() {
             <div className="speed-value tabular-nums">{formatRate(downNow)}</div>
             <Sparkline values={history.map((sample) => sample.down)} gradientId="spark-down" color="#38BDF8" />
           </article>
-          <article className="speed-card up glass h-[68px]">
+          <article className="speed-card up glass h-[46px]">
             <div className="speed-meta">
               <UpIcon width={14} height={14} />
               <span>{t(lang, "upload")}</span>
@@ -217,7 +217,6 @@ export function HomeView() {
   );
 }
 
-/** Unique key: display name plus the `server:server_port` address. */
 function quickKey(server: ServerView): string {
   return `${displayName(server.name)}|${server.server.trim().toLowerCase()}:${server.port}`;
 }
