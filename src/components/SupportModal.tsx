@@ -51,7 +51,7 @@ export function SupportModal() {
           >
             <div className="mb-3 flex items-center gap-2 text-[var(--text)]">
               <Coffee className="h-5 w-5 text-[var(--accent)]" strokeWidth={1.8} />
-              <h2 id="support-title" className="text-[17px] font-semibold leading-[1.3] tracking-[-0.015em]" style={{ fontFamily: '"SF Pro Display", "SF Pro", -apple-system, BlinkMacSystemFont, "Segoe UI", sans-serif' }}>
+              <h2 id="support-title" className="text-[17px] font-semibold leading-[1.3] tracking-[-0.015em]">
                 {t(lang, "supportTitle")}
               </h2>
             </div>

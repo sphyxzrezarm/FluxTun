@@ -8,7 +8,7 @@ export function ServersView() {
   return (
     <div className="flex h-full min-h-0 flex-col">
       <div className="flex items-center justify-between gap-3 px-4 pb-2">
-        <div className="text-[24px] font-bold leading-[1.2] tracking-[-0.025em]" style={{ fontFamily: '"SF Pro Display", "SF Pro", -apple-system, BlinkMacSystemFont, "Segoe UI", sans-serif' }}>{t(lang, "allServers")}</div>
+        <div className="text-[24px] font-bold leading-[1.2] tracking-[-0.025em]">{t(lang, "allServers")}</div>
         <button type="button" className="glass-pill h-9 px-4 text-[13px] font-medium" onClick={() => setImport(true)}>
           {t(lang, "addConfiguration")}
         </button>

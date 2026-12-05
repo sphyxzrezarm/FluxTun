@@ -66,20 +66,20 @@ export function HomeView() {
     <div className="dash">
       {!state.connection.coreFound ? <div className="banner">{t(lang, "coreMissing")}</div> : null}
       <section className="dash-top">
-        <div className="hero glass">
+        <div className="hero glass py-4">
           <ConnectButton status={status} onClick={() => void (status === "connected" ? disconnect() : connect())} />
           <div className="hero-copy min-w-0 px-5">
             <div className="flex items-center gap-2 text-[12px] font-semibold leading-[1.3] tracking-[-0.005em]" style={{ color: "var(--muted)" }}>
               <span className={`status-dot ${status === "connected" ? "on" : status === "connecting" ? "busy" : status === "error" ? "bad" : ""}`} />
               <span>{label}</span>
             </div>
-            <div className="timer text-[24px] font-bold leading-[1.2] tracking-[-0.025em]" style={{ fontFamily: '"SF Pro Display", "SF Pro", -apple-system, BlinkMacSystemFont, "Segoe UI", sans-serif', fontVariantNumeric: "tabular-nums" }}>{formatDuration(elapsed)}</div>
+            <div className="timer text-[24px] font-bold leading-[1.2] tracking-[-0.025em]" style={{ fontVariantNumeric: "tabular-nums" }}>{formatDuration(elapsed)}</div>
             <div className="text-[12.5px] leading-[1.35] tracking-[-0.005em]" style={{ color: "var(--muted)", opacity: 0.85 }}>
               {status === "connected" ? t(lang, "tapToDisconnect") : t(lang, "tapToConnect")}
             </div>
           </div>
         </div>
-        <div className="server-stack">
+        <div className="server-stack h-full flex flex-col justify-between">
           <button
             type="button"
             className="server-card glass group min-w-0 flex-1 cursor-pointer transition hover:bg-white/10 hover:border-white/25 active:scale-[0.99]"
@@ -133,7 +133,7 @@ export function HomeView() {
       <section className="telemetry">
         <div className="section-label">{t(lang, "telemetry")}</div>
         <div className="grid grid-cols-2 gap-3">
-          <article className="speed-card down glass h-[46px]">
+          <article className="speed-card down glass min-h-[104px]">
             <div className="speed-meta">
               <DownIcon width={14} height={14} />
               <span>{t(lang, "download")}</span>
@@ -141,7 +141,7 @@ export function HomeView() {
             <div className="speed-value tabular-nums">{formatRate(downNow)}</div>
             <Sparkline values={history.map((sample) => sample.down)} gradientId="spark-down" color="#38BDF8" />
           </article>
-          <article className="speed-card up glass h-[46px]">
+          <article className="speed-card up glass min-h-[104px]">
             <div className="speed-meta">
               <UpIcon width={14} height={14} />
               <span>{t(lang, "upload")}</span>
