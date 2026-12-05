@@ -234,11 +234,11 @@ function Group({
             onClick={onToggleCollapse}
           >
             <ChevronDown className={`group-chevron${isCollapsed ? " group-chevron-collapsed" : ""}`} aria-hidden />
-            <span className="min-w-0 truncate">{title}{meta ? ` ? ${meta}` : ""}</span>
+            <span className="min-w-0 truncate">{title}{meta ? ` · ${meta}` : ""}</span>
             <span className="sub-count-badge">{servers.filter((server) => !server.isDivider).length}</span>
           </button>
         ) : (
-          <span className="truncate">{title}{meta ? ` ? ${meta}` : ""}</span>
+          <span className="truncate">{title}{meta ? ` · ${meta}` : ""}</span>
         )}
         <span className="group-actions">
           {subscription && lang ? <ProviderLinks sub={subscription} lang={lang} /> : null}

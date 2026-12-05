@@ -75,7 +75,7 @@ export function SettingsView() {
       <div className="list">
         <section>
           <div className="settings-section-title px-1 pb-2 text-[12px] font-semibold leading-[1.3] tracking-[-0.005em]" style={{ color: "var(--muted)", opacity: 0.85 }}>
-            {lang === "ru" ? "Внешний вид" : "Appearance"}
+            {lang === "ru" ? "??????? ???" : "Appearance"}
           </div>
           <div className="settings-card rounded-[18px] overflow-hidden">
             <div className="settings-row px-4 py-3.5">
@@ -134,7 +134,7 @@ export function SettingsView() {
               <div className="seg">
                 {(["ru", "en"] as Language[]).map((language) => (
                   <button key={language} className={settings.language === language ? "active" : ""} onClick={() => void patch({ language })}>
-                    {language === "ru" ? "Русский" : "English"}
+                    {language === "ru" ? "???????" : "English"}
                   </button>
                 ))}
               </div>
@@ -144,7 +144,7 @@ export function SettingsView() {
 
         <section>
           <div className="settings-section-title px-1 pb-2 text-[12px] font-semibold leading-[1.3] tracking-[-0.005em]" style={{ color: "var(--muted)", opacity: 0.85 }}>
-            {lang === "ru" ? "Поведение и сеть" : "Behavior & network"}
+            {lang === "ru" ? "????????? ? ????" : "Behavior & network"}
           </div>
           <div className="settings-card rounded-[18px] overflow-hidden">
             <div className="settings-row px-4 py-3.5">
@@ -229,7 +229,7 @@ export function SettingsView() {
 
         <section>
           <div className="settings-section-title px-1 pb-2 text-[12px] font-semibold leading-[1.3] tracking-[-0.005em]" style={{ color: "var(--muted)", opacity: 0.85 }}>
-            {lang === "ru" ? "О программе и обновления" : "About & updates"}
+            {lang === "ru" ? "? ????????? ? ??????????" : "About & updates"}
           </div>
           <div className="settings-card rounded-[18px] overflow-hidden">
             <div className="settings-row px-4 py-3.5 update-setting">
@@ -289,7 +289,7 @@ export function SettingsView() {
                       <p className="mt-2 text-[12px]" style={{ color: "var(--muted)", fontVariantNumeric: "tabular-nums" }}>
                         {finished
                           ? t(lang, "updateRestarting")
-                          : `${downloadedMb}${totalMb ? ` / ${totalMb}` : ""} MB${percent !== null ? ` ? ${percent}%` : ""}`}
+                          : `${downloadedMb}${totalMb ? ` / ${totalMb}` : ""} MB${percent !== null ? ` · ${percent}%` : ""}`}
                       </p>
                     </div>
                   ) : null}
@@ -300,7 +300,7 @@ export function SettingsView() {
             <div className="settings-row px-4 py-3.5">
               <p className="text-[12.5px] leading-[1.35] tracking-[-0.005em]" style={{ color: "var(--muted)" }}>
                 {connection.isAdmin ? t(lang, "adminOn") : t(lang, "adminOff")}
-                {connection.coreFound ? "" : ` ? ${t(lang, "coreMissing")}`}
+                {connection.coreFound ? "" : ` · ${t(lang, "coreMissing")}`}
               </p>
             </div>
           </div>

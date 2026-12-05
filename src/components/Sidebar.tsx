@@ -29,7 +29,7 @@ export function Sidebar() {
       ? t(lang, "statusConnecting")
       : t(lang, "badgeOff");
   return (
-    <aside className="sidebar no-scrollbar w-[248px] shrink-0 h-full flex flex-col justify-between p-3">
+    <aside className="sidebar no-scrollbar w-[248px] shrink-0 h-full flex flex-col p-3">
       <div className={`side-status shrink-0 ${connected ? "on" : ""}`}>
         <span className={connected ? "side-status-dot on" : "side-status-dot"} aria-hidden />
         <span className="min-w-0 truncate text-[12.5px] font-medium" style={{ fontVariantNumeric: "tabular-nums" }}>{statusText}</span>
@@ -51,7 +51,7 @@ export function Sidebar() {
           })}
         </div>
       </nav>
-      <div className="side-foot shrink-0 pt-3 space-y-2" style={{ borderTop: "1px solid var(--border)" }}>
+      <div className="side-foot shrink-0 mt-4 pt-3 space-y-2" style={{ borderTop: "1px solid var(--border)" }}>
         <ModeSwitch />
         <div className="flex items-center gap-2">
           <button className="import-btn glass-pill h-9 min-w-0 flex-1 px-3.5 text-[13px] font-medium flex items-center justify-center gap-1.5" onClick={() => setImport(true)}>
