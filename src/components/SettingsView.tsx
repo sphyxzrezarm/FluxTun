@@ -242,7 +242,7 @@ export function SettingsView() {
                 </div>
                 <button
                   type="button"
-                  className="text-btn rounded-[12px]"
+                  className="text-btn glass-pill px-4 h-9 text-[13px] font-medium"
                   disabled={updateState === "checking" || installing}
                   onClick={() => void checkUpdates()}
                 >
@@ -275,7 +275,7 @@ export function SettingsView() {
                   ) : null}
                   <button
                     type="button"
-                    className="text-btn mt-3 rounded-[12px]"
+                    className="text-btn glass-pill mt-3 px-4 h-9 text-[13px] font-medium"
                     disabled={installing}
                     onClick={() => void installUpdate()}
                   >

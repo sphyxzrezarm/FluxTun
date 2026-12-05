@@ -117,7 +117,7 @@ export function HomeView() {
           </button>
           <button
             type="button"
-            className="ping-test"
+            className="ping-test glass-pill"
             disabled={!server || testing}
             onClick={() => {
               if (!server) return;

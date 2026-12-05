@@ -29,7 +29,7 @@ export function Sidebar() {
       ? t(lang, "statusConnecting")
       : t(lang, "badgeOff");
   return (
-    <aside className="sidebar no-scrollbar w-[230px] shrink-0 h-full flex flex-col justify-between p-3">
+    <aside className="sidebar no-scrollbar w-[248px] shrink-0 h-full flex flex-col justify-between p-3">
       <div className={`side-status shrink-0 ${connected ? "on" : ""}`}>
         <span className={connected ? "side-status-dot on" : "side-status-dot"} aria-hidden />
         <span className="min-w-0 truncate text-[12.5px] font-medium" style={{ fontVariantNumeric: "tabular-nums" }}>{statusText}</span>
@@ -44,7 +44,7 @@ export function Sidebar() {
             return (
               <button key={item.id} className={tab === item.id ? "active" : ""} onClick={() => setTab(item.id)}>
                 <Icon width={18} height={18} />
-                <span>{t(lang, item.label)}</span>
+                <span className="whitespace-nowrap">{t(lang, item.label)}</span>
                 {item.id === "servers" ? <em>{state.servers.filter((server) => !server.info && !server.isDivider).length}</em> : null}
               </button>
             );
@@ -54,13 +54,13 @@ export function Sidebar() {
       <div className="side-foot shrink-0 pt-3 space-y-2" style={{ borderTop: "1px solid var(--border)" }}>
         <ModeSwitch />
         <div className="flex items-center gap-2">
-          <button className="import-btn h-9 min-w-0 flex-1 rounded-[11px] px-3 text-[13px] font-medium whitespace-nowrap flex items-center justify-center gap-1.5" onClick={() => setImport(true)}>
+          <button className="import-btn glass-pill h-9 min-w-0 flex-1 px-3.5 text-[13px] font-medium flex items-center justify-center gap-1.5" onClick={() => setImport(true)}>
             <Plus className="h-3.5 w-3.5 shrink-0" strokeWidth={2} />
             <span className="truncate">{t(lang, "addShort")}</span>
           </button>
-          <QrButton className="w-9 h-9 shrink-0 rounded-[11px]" />
+          <QrButton className="glass-pill w-9 h-9 shrink-0 !rounded-full" />
         </div>
-        <button type="button" className="support-btn w-full h-9 px-3 rounded-[11px] text-[13px] font-medium whitespace-nowrap flex items-center justify-center gap-1.5" onClick={() => setSupport(true)}>
+        <button type="button" className="support-btn glass-pill w-full h-9 px-3.5 text-[13px] font-medium flex items-center justify-center gap-1.5" onClick={() => setSupport(true)}>
           <Coffee className="h-4 w-4 shrink-0" strokeWidth={1.8} />
           <span className="min-w-0 truncate">{t(lang, "supportProject")}</span>
         </button>

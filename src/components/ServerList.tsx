@@ -100,13 +100,13 @@ export function ServerList() {
       <div className="flex items-center gap-2 px-4 pb-2">
         <input className="search flex-1" value={query} placeholder={t(lang, "search")} onChange={(event) => setQuery(event.target.value)} />
         <span className="icon-tip">
-          <button type="button" className="sq-btn" disabled={pinging} aria-label={t(lang, "pingAllTip")} onClick={() => void pingAll()}>
+          <button type="button" className="sq-btn glass-pill !w-9 !h-9 !p-0" disabled={pinging} aria-label={t(lang, "pingAllTip")} onClick={() => void pingAll()}>
             <ActivityIcon className={pinging ? "icon-busy" : ""} width={18} height={18} />
           </button>
           <span className="bubble" role="tooltip">{t(lang, "pingAllTip")}</span>
         </span>
         <span className="icon-tip">
-          <button type="button" className="sq-btn" disabled={syncing} aria-label={t(lang, "refreshAllTip")} onClick={() => void refreshAll()}>
+          <button type="button" className="sq-btn glass-pill !w-9 !h-9 !p-0" disabled={syncing} aria-label={t(lang, "refreshAllTip")} onClick={() => void refreshAll()}>
             <RefreshCwIcon className={syncing ? "icon-spin" : ""} width={18} height={18} />
           </button>
           <span className="bubble" role="tooltip">{t(lang, "refreshAllTip")}</span>
@@ -194,8 +194,37 @@ function Group({
 }) {
   const accordion = Boolean(subscription && onToggleCollapse);
   const isCollapsed = accordion && Boolean(collapsed);
+  const rows = (
+    <GroupedCard>
+      {servers.map((server) => (
+        server.isDivider ? (
+          <SectionDivider key={server.id} title={displayName(server.name)} />
+        ) : (
+          <ServerRow
+            key={server.id}
+            server={server}
+            selected={server.id === selectedId}
+            confirm={confirmDeleteId === server.id}
+            onSelect={() => onSelect(server.id)}
+            onPing={() => onPing(server.id)}
+            onMenu={(x, y) => onMenu(server, x, y)}
+            onDelete={server.subscriptionId ? undefined : () => {
+              if (confirmDeleteId === server.id) {
+                setConfirmDeleteId(null);
+                onDelete(server.id);
+              } else {
+                setConfirmDeleteId(server.id);
+              }
+            }}
+            pingLabel={pingLabel}
+            deleteLabel={confirmDeleteId === server.id ? confirmLabel : deleteLabel}
+          />
+        )
+      ))}
+    </GroupedCard>
+  );
   return (
-    <section>
+    <section className="space-y-2">
       <div className="group-title">
         {accordion ? (
           <button
@@ -205,11 +234,11 @@ function Group({
             onClick={onToggleCollapse}
           >
             <ChevronDown className={`group-chevron${isCollapsed ? " group-chevron-collapsed" : ""}`} aria-hidden />
-            <span className="min-w-0 truncate">{title}{meta ? ` · ${meta}` : ""}</span>
+            <span className="min-w-0 truncate">{title}{meta ? ` ? ${meta}` : ""}</span>
             <span className="sub-count-badge">{servers.filter((server) => !server.isDivider).length}</span>
           </button>
         ) : (
-          <span className="truncate">{title}{meta ? ` · ${meta}` : ""}</span>
+          <span className="truncate">{title}{meta ? ` ? ${meta}` : ""}</span>
         )}
         <span className="group-actions">
           {subscription && lang ? <ProviderLinks sub={subscription} lang={lang} /> : null}
@@ -261,56 +290,19 @@ function Group({
               exit={{ height: 0, opacity: 0 }}
               transition={{ duration: 0.22, ease: "easeOut" }}
             >
-              <div className="flex flex-col gap-2">
-                {servers.map((server) => (
-                  server.isDivider ? (
-                    <SectionDivider key={server.id} title={displayName(server.name)} />
-                  ) : (
-                    <ServerRow
-                      key={server.id}
-                      server={server}
-                      selected={server.id === selectedId}
-                      confirm={confirmDeleteId === server.id}
-                      onSelect={() => onSelect(server.id)}
-                      onPing={() => onPing(server.id)}
-                      onMenu={(x, y) => onMenu(server, x, y)}
-                      onDelete={undefined}
-                      pingLabel={pingLabel}
-                      deleteLabel={confirmDeleteId === server.id ? confirmLabel : deleteLabel}
-                    />
-                  )
-                ))}
-              </div>
+              {rows}
             </motion.div>
           ) : null}
         </AnimatePresence>
       ) : (
-        <div className="flex flex-col gap-2">
-          {servers.map((server) => (
-            <ServerRow
-              key={server.id}
-              server={server}
-              selected={server.id === selectedId}
-              confirm={confirmDeleteId === server.id}
-              onSelect={() => onSelect(server.id)}
-              onPing={() => onPing(server.id)}
-              onMenu={(x, y) => onMenu(server, x, y)}
-              onDelete={server.subscriptionId ? undefined : () => {
-                if (confirmDeleteId === server.id) {
-                  setConfirmDeleteId(null);
-                  onDelete(server.id);
-                } else {
-                  setConfirmDeleteId(server.id);
-                }
-              }}
-              pingLabel={pingLabel}
-              deleteLabel={confirmDeleteId === server.id ? confirmLabel : deleteLabel}
-            />
-          ))}
-        </div>
+        rows
       )}
     </section>
   );
+}
+
+function GroupedCard({ children }: { children: React.ReactNode }) {
+  return <div className="grouped-list rounded-[16px] overflow-hidden border">{children}</div>;
 }
 
 function visibleRows(servers: ServerView[], matches: (server: ServerView) => boolean, needle: string): ServerView[] {
@@ -331,10 +323,10 @@ function visibleRows(servers: ServerView[], matches: (server: ServerView) => boo
 
 function SectionDivider({ title }: { title: string }) {
   return (
-    <div className="section-divider text-xs font-medium text-white/60 flex items-center gap-2 pt-3 pb-1 px-1">
-      <span className="h-px flex-1 bg-white/15" />
+    <div className="section-divider grouped-divider flex items-center gap-2 px-4 py-2 text-[11px] font-semibold uppercase tracking-[0.02em]">
+      <span className="h-px flex-1 bg-current opacity-20" />
       <span className="shrink-0">{title}</span>
-      <span className="h-px flex-1 bg-white/15" />
+      <span className="h-px flex-1 bg-current opacity-20" />
     </div>
   );
 }
@@ -361,21 +353,21 @@ function ServerRow({
 }) {
   return (
     <div
-      className={selected ? "server-row selected" : "server-row"}
+      className={selected ? "server-row grouped selected" : "server-row grouped"}
       onContextMenu={(event) => {
         event.preventDefault();
         onMenu(event.clientX, event.clientY);
       }}
     >
-      <button className="flex min-w-0 flex-1 items-center gap-2 text-left" onClick={onSelect}>
+      <button className="flex min-w-0 flex-1 items-center gap-3 text-left" onClick={onSelect}>
         <CountryFlag code={server.flag} />
         <span className="min-w-0">
-          <span className="block truncate text-sm font-semibold">{displayName(server.name)}</span>
-          <span className="block truncate text-xs" style={{ color: "var(--muted)" }}>{server.label}</span>
+          <span className="block truncate text-[14px] font-medium leading-[1.35] tracking-[-0.01em]">{displayName(server.name)}</span>
+          <span className="block truncate text-[12.5px] leading-[1.35] tracking-[-0.005em]" style={{ color: "var(--muted)" }}>{server.label}</span>
         </span>
       </button>
       <PingBadge server={server} onPing={onPing} pingLabel={pingLabel} />
-      {onDelete ? <button className="icon-btn danger" onClick={onDelete}>{deleteLabel}</button> : null}
+      {onDelete ? <button className="icon-btn danger shrink-0" onClick={onDelete}>{deleteLabel}</button> : null}
     </div>
   );
 }

@@ -103,7 +103,7 @@
   text-rendering: optimizeLegibility;
   -webkit-font-smoothing: antialiased;
   -moz-osx-font-smoothing: grayscale;
-  font-feature-settings: "kern" 1, "liga" 1, "calt" 1;
+  font-feature-settings: "cv02", "cv03", "cv04", "cv11", "kern" 1;
   font-size: 14px;
   line-height: 1.35;
   letter-spacing: -0.01em;
@@ -120,7 +120,7 @@ body,
   -webkit-font-smoothing: antialiased;
   -moz-osx-font-smoothing: grayscale;
   text-rendering: optimizeLegibility;
-  font-feature-settings: "kern" 1, "liga" 1, "calt" 1;
+  font-feature-settings: "cv02", "cv03", "cv04", "cv11", "kern" 1;
 }
 
 body {
@@ -152,8 +152,8 @@ body.browser-preview {
 }
 
 body.browser-preview #root {
-  width: 860px;
-  height: 560px;
+  width: 980px;
+  height: 640px;
   border-radius: 24px;
   overflow: hidden;
   box-shadow: 0 30px 80px rgba(0, 0, 0, 0.45);
@@ -512,6 +512,13 @@ button {
   background: var(--glass);
   backdrop-filter: blur(18px);
 }
+.import-btn.glass-pill,
+.support-btn.glass-pill,
+.ghost-btn.glass-pill,
+.text-btn.glass-pill {
+  backdrop-filter: blur(20px) saturate(140%);
+  -webkit-backdrop-filter: blur(20px) saturate(140%);
+}
 
 .import-btn {
   width: 100%;
@@ -521,9 +528,9 @@ button {
   letter-spacing: -0.02em;
 }
 
-.import-btn:hover,
-.ghost-btn:hover,
-.text-btn:hover { background: color-mix(in srgb, var(--glass) 70%, var(--accent)); }
+.import-btn:not(.glass-pill):hover,
+.ghost-btn:not(.glass-pill):hover,
+.text-btn:not(.glass-pill):hover { background: color-mix(in srgb, var(--glass) 70%, var(--accent)); }
 
 .connect-wrap {
   position: relative;
@@ -666,7 +673,7 @@ button {
 }
 
 .sidebar {
-  width: 230px;
+  width: 248px;
   flex: none;
   flex-shrink: 0;
   height: 100%;
@@ -891,6 +898,15 @@ button {
 .support-btn:hover {
   color: var(--text);
   background: color-mix(in srgb, var(--glass) 70%, var(--accent));
+}
+.support-btn.glass-pill,
+.import-btn.glass-pill {
+  color: var(--text);
+  border-radius: 9999px;
+}
+.support-btn.glass-pill:hover,
+.import-btn.glass-pill:hover {
+  color: var(--text);
 }
 
 .sheet-backdrop {
@@ -1447,16 +1463,19 @@ button {
   color: var(--text);
   transition: background 160ms ease, transform 120ms ease;
 }
+.ping-test.glass-pill {
+  border-radius: 9999px;
+}
 
-.ping-test:hover { background: rgba(255, 255, 255, 0.1); }
+.ping-test:not(.glass-pill):hover { background: rgba(255, 255, 255, 0.1); }
 .ping-test:active { transform: scale(0.98); }
 .ping-test:disabled { opacity: 0.55; cursor: default; }
 
-.shell[data-theme="light"] .ping-test {
+.shell[data-theme="light"] .ping-test:not(.glass-pill) {
   background: rgba(255, 255, 255, 0.62);
   border-color: rgba(28, 32, 48, 0.12);
 }
-.shell[data-theme="light"] .ping-test:hover { background: rgba(255, 255, 255, 0.86); }
+.shell[data-theme="light"] .ping-test:not(.glass-pill):hover { background: rgba(255, 255, 255, 0.86); }
 
 .dash .server-card:hover {
   background: color-mix(in srgb, white 10%, var(--glass));
@@ -1782,6 +1801,14 @@ button {
   background: var(--glass);
   display: grid;
   place-items: center;
+}
+.qr-btn.glass-pill {
+  width: 36px;
+  height: 36px;
+  padding: 0;
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
 }
 
 .qr-pop {
@@ -2208,14 +2235,21 @@ button {
 .shell[data-theme="monochrome"] .side-nav em { background: rgba(255, 255, 255, 0.16); }
 
 /* neutral hover states (no accent tint) */
-.shell[data-theme="monochrome"] .import-btn:hover,
-.shell[data-theme="monochrome"] .ghost-btn:hover,
-.shell[data-theme="monochrome"] .text-btn:hover,
-.shell[data-theme="monochrome"] .support-btn:hover,
+.shell[data-theme="monochrome"] .import-btn:not(.glass-pill):hover,
+.shell[data-theme="monochrome"] .ghost-btn:not(.glass-pill):hover,
+.shell[data-theme="monochrome"] .text-btn:not(.glass-pill):hover,
+.shell[data-theme="monochrome"] .support-btn:not(.glass-pill):hover,
 .shell[data-theme="monochrome"] .sq-btn:hover,
 .shell[data-theme="monochrome"] .quick-refresh:hover {
   background: rgba(255, 255, 255, 0.14);
   color: var(--text);
+}
+.shell[data-theme="monochrome"] .glass-pill:hover {
+  background: linear-gradient(to bottom, rgba(255,255,255,0.18), rgba(255,255,255,0.07));
+  color: var(--text);
+}
+.shell[data-theme="dark"] .glass-pill:hover {
+  background: linear-gradient(to bottom, rgba(255,255,255,0.18), rgba(255,255,255,0.07));
 }
 
 /* connect orb and power button in pure white/silver */
@@ -2458,6 +2492,82 @@ button {
   border-radius: 12px;
 }
 
+
+.glass-pill {
+  border-radius: 9999px !important;
+  backdrop-filter: blur(20px) saturate(140%);
+  -webkit-backdrop-filter: blur(20px) saturate(140%);
+  transition: background-color 0.2s ease, border-color 0.2s ease, box-shadow 0.2s ease, transform 0.2s ease, color 0.2s ease;
+  white-space: nowrap;
+}
+.glass-pill:active {
+  transform: scale(0.97);
+}
+.shell[data-theme="dark"] .glass-pill,
+.shell[data-theme="monochrome"] .glass-pill {
+  background: linear-gradient(to bottom, rgba(255,255,255,0.13), rgba(255,255,255,0.04));
+  border: 1px solid rgba(255,255,255,0.16);
+  box-shadow: inset 0 1px 0 rgba(255,255,255,0.28), 0 4px 14px rgba(0,0,0,0.28);
+  color: var(--text);
+}
+.shell[data-theme="dark"] .glass-pill:hover,
+.shell[data-theme="monochrome"] .glass-pill:hover {
+  background: linear-gradient(to bottom, rgba(255,255,255,0.18), rgba(255,255,255,0.07));
+}
+.shell[data-theme="light"] .glass-pill {
+  background: linear-gradient(to bottom, rgba(255,255,255,0.95), rgba(255,255,255,0.75));
+  border: 1px solid rgba(0,0,0,0.08);
+  box-shadow: inset 0 1px 0 rgba(255,255,255,0.95), 0 3px 12px rgba(15,23,42,0.07);
+  color: #1C1C1E;
+}
+.shell[data-theme="light"] .glass-pill:hover {
+  background: linear-gradient(to bottom, #FFFFFF, rgba(255,255,255,0.9));
+}
+
+/* Grouped server lists (Apple HIG) */
+.shell[data-theme="dark"] .grouped-list,
+.shell[data-theme="monochrome"] .grouped-list {
+  background: #141417;
+  border-color: rgba(255,255,255,0.08);
+}
+.shell[data-theme="light"] .grouped-list {
+  background: #FFFFFF;
+  border-color: rgba(0,0,0,0.06);
+}
+.shell .grouped-list .server-row.grouped {
+  border: 0;
+  border-radius: 0;
+  background: transparent;
+  box-shadow: none;
+  margin: 0;
+}
+.shell .grouped-list .server-row.grouped + .server-row.grouped,
+.shell .grouped-list .server-row.grouped + .grouped-divider,
+.shell .grouped-list .grouped-divider + .server-row.grouped {
+  border-top: 1px solid rgba(255,255,255,0.06);
+}
+.shell[data-theme="light"] .grouped-list .server-row.grouped + .server-row.grouped,
+.shell[data-theme="light"] .grouped-list .server-row.grouped + .grouped-divider,
+.shell[data-theme="light"] .grouped-list .grouped-divider + .server-row.grouped {
+  border-top-color: rgba(0,0,0,0.05);
+}
+.shell .grouped-list .server-row.grouped:hover {
+  background: rgba(255,255,255,0.04);
+}
+.shell[data-theme="light"] .grouped-list .server-row.grouped:hover {
+  background: rgba(0,0,0,0.03);
+}
+.shell .grouped-list .server-row.grouped.selected {
+  background: color-mix(in srgb, var(--accent) 10%, transparent);
+  box-shadow: inset 3px 0 0 var(--accent);
+}
+.shell[data-theme="light"] .grouped-list .server-row.grouped.selected {
+  background: color-mix(in srgb, var(--accent) 8%, transparent);
+}
+.grouped-divider {
+  background: transparent;
+  color: var(--muted);
+}
 @keyframes fadeSlideIn {
   from {
     opacity: 0;
