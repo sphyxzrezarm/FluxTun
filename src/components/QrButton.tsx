@@ -4,7 +4,7 @@ import { decodeQrFile, decodeQrScreen } from "../lib/qr";
 import { t } from "../lib/i18n";
 import { useApp } from "../store/useApp";
 
-export function QrButton() {
+export function QrButton({ className }: { className?: string } = {}) {
   const lang = useApp((store) => store.state.settings.language);
   const importText = useApp((store) => store.importText);
   const pushToast = useApp((store) => store.pushToast);
@@ -22,7 +22,7 @@ export function QrButton() {
 
   return (
     <div className="qr-wrap">
-      <button className="qr-btn" aria-label="QR" onClick={() => setOpen((value) => !value)}>
+      <button className={className ? `qr-btn ${className} inline-flex items-center justify-center` : "qr-btn"} aria-label="QR" onClick={() => setOpen((value) => !value)}>
         <QrIcon width={18} height={18} />
       </button>
       {open ? (

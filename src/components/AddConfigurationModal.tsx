@@ -176,7 +176,7 @@ export function AddConfigurationModal() {
           <motion.div
             role="dialog"
             aria-labelledby="add-config-title"
-            className="dialog"
+            className="dialog transition-all duration-200 ease-out"
             style={{ width: "min(520px, calc(100% - 36px))", maxHeight: "85vh", overflowY: "auto" }}
             initial={{ opacity: 0, y: 16, scale: 0.98 }}
             animate={{ opacity: 1, y: 0, scale: 1 }}
@@ -204,87 +204,89 @@ export function AddConfigurationModal() {
             </div>
 
             <div className="mt-4 flex flex-col gap-3">
-              {kind === "subscription" ? (
-                <>
-                  <Field label={t(lang, "subscriptionName")}>
-                    <input
-                      className="search w-full"
-                      value={subscriptionName}
-                      placeholder={t(lang, "configName")}
-                      onChange={(event) => setSubscriptionName(event.target.value)}
-                    />
-                  </Field>
-                  <Field label={t(lang, "subscriptionUrl")}>
-                    <input
-                      className="search w-full"
-                      value={subscriptionUrl}
-                      placeholder="https://"
-                      onChange={(event) => setSubscriptionUrl(event.target.value)}
-                    />
-                  </Field>
-                </>
-              ) : null}
-              {kind === "key" ? (
-                <>
-                  <Field label={t(lang, "configName")}>
-                    <input
-                      className="search w-full"
-                      value={keyName}
-                      placeholder={t(lang, "configName")}
-                      onChange={(event) => setKeyName(event.target.value)}
-                    />
-                  </Field>
-                  <Field label={t(lang, "keyLink")}>
-                    <textarea
-                      className="search w-full resize-none"
-                      rows={5}
-                      style={{ minHeight: 112 }}
-                      value={keyText}
-                      placeholder="vless://"
-                      onChange={(event) => setKeyText(event.target.value)}
-                    />
-                  </Field>
-                </>
-              ) : null}
-              {kind === "json" ? (
-                <>
-                  <Field label={t(lang, "jsonName")}>
-                    <input
-                      className="search w-full"
-                      value={jsonName}
-                      placeholder={t(lang, "jsonName")}
-                      onChange={(event) => setJsonName(event.target.value)}
-                    />
-                  </Field>
-                  <Field label={t(lang, "jsonBody")}>
-                    <textarea
-                      className="search w-full resize-none"
-                      rows={5}
-                      style={{ minHeight: 112 }}
-                      value={jsonText}
-                      placeholder="{}"
-                      onChange={(event) => setJsonText(event.target.value)}
-                    />
-                  </Field>
-                  <button
-                    type="button"
-                    className="secondary"
-                    onClick={() => fileRef.current?.click()}
-                  >
-                    {t(lang, "loadJsonFile")}
-                  </button>
-                </>
-              ) : null}
-              {kind === "qr" ? (
-                <div className="rounded-[14px] border p-3" style={{ borderColor: "var(--border)", background: "var(--surface-2)" }}>
-                  <button type="button" className="secondary w-full" onClick={() => fileRef.current?.click()}>
-                    {t(lang, "qrImage")}
-                  </button>
-                  <p className="mt-2 text-xs" style={{ color: "var(--muted)" }}>
-                    {t(lang, "qrPaste")}
-                  </p>
-                </div>
-              ) : null}
+              <div key={kind} className="config-kind-anim flex flex-col gap-3">
+                {kind === "subscription" ? (
+                  <>
+                    <Field label={t(lang, "subscriptionName")}>
+                      <input
+                        className="search w-full"
+                        value={subscriptionName}
+                        placeholder={t(lang, "configName")}
+                        onChange={(event) => setSubscriptionName(event.target.value)}
+                      />
+                    </Field>
+                    <Field label={t(lang, "subscriptionUrl")}>
+                      <input
+                        className="search w-full"
+                        value={subscriptionUrl}
+                        placeholder="https://"
+                        onChange={(event) => setSubscriptionUrl(event.target.value)}
+                      />
+                    </Field>
+                  </>
+                ) : null}
+                {kind === "key" ? (
+                  <>
+                    <Field label={t(lang, "configName")}>
+                      <input
+                        className="search w-full"
+                        value={keyName}
+                        placeholder={t(lang, "configName")}
+                        onChange={(event) => setKeyName(event.target.value)}
+                      />
+                    </Field>
+                    <Field label={t(lang, "keyLink")}>
+                      <textarea
+                        className="search w-full resize-none"
+                        rows={5}
+                        style={{ minHeight: 112 }}
+                        value={keyText}
+                        placeholder="vless://"
+                        onChange={(event) => setKeyText(event.target.value)}
+                      />
+                    </Field>
+                  </>
+                ) : null}
+                {kind === "json" ? (
+                  <>
+                    <Field label={t(lang, "jsonName")}>
+                      <input
+                        className="search w-full"
+                        value={jsonName}
+                        placeholder={t(lang, "jsonName")}
+                        onChange={(event) => setJsonName(event.target.value)}
+                      />
+                    </Field>
+                    <Field label={t(lang, "jsonBody")}>
+                      <textarea
+                        className="search w-full resize-none"
+                        rows={5}
+                        style={{ minHeight: 112 }}
+                        value={jsonText}
+                        placeholder="{}"
+                        onChange={(event) => setJsonText(event.target.value)}
+                      />
+                    </Field>
+                    <button
+                      type="button"
+                      className="secondary"
+                      onClick={() => fileRef.current?.click()}
+                    >
+                      {t(lang, "loadJsonFile")}
+                    </button>
+                  </>
+                ) : null}
+                {kind === "qr" ? (
+                  <div className="rounded-[14px] border p-3" style={{ borderColor: "var(--border)", background: "var(--surface-2)" }}>
+                    <button type="button" className="secondary w-full" onClick={() => fileRef.current?.click()}>
+                      {t(lang, "qrImage")}
+                    </button>
+                    <p className="mt-2 text-xs" style={{ color: "var(--muted)" }}>
+                      {t(lang, "qrPaste")}
+                    </p>
+                  </div>
+                ) : null}
+              </div>
 
               <button
                 type="button"

@@ -29,39 +29,42 @@ export function Sidebar() {
       ? t(lang, "statusConnecting")
       : t(lang, "badgeOff");
   return (
-    <aside className="sidebar no-scrollbar w-[230px] shrink-0 h-full flex flex-col justify-between p-4">
+    <aside className="sidebar no-scrollbar w-[230px] shrink-0 h-full flex flex-col justify-between p-3">
       <div className={`side-status shrink-0 ${connected ? "on" : ""}`}>
         <span className={connected ? "side-status-dot on" : "side-status-dot"} aria-hidden />
         <span className="min-w-0 truncate text-[12.5px] font-medium" style={{ fontVariantNumeric: "tabular-nums" }}>{statusText}</span>
       </div>
-      <nav className="side-nav side-nav-top no-scrollbar space-y-1 flex-1 overflow-y-auto min-h-0">
-        <div className="px-1 pb-1 text-[11px] font-semibold uppercase tracking-[0.02em]" style={{ color: "var(--muted)", opacity: 0.7 }}>
-          {lang === "ru" ? "????" : "Menu"}
+      <nav className="side-nav side-nav-top no-scrollbar flex-1 overflow-y-auto min-h-0">
+        <div className="px-1 pb-1.5 text-[11px] font-semibold uppercase tracking-[0.02em]" style={{ color: "var(--muted)", opacity: 0.7 }}>
+          {lang === "ru" ? "Меню" : "Menu"}
         </div>
-        {items.map((item) => {
-          const Icon = item.icon;
-          return (
-            <button key={item.id} className={tab === item.id ? "active" : ""} onClick={() => setTab(item.id)}>
-              <Icon width={18} height={18} />
-              <span>{t(lang, item.label)}</span>
-              {item.id === "servers" ? <em>{state.servers.filter((server) => !server.info && !server.isDivider).length}</em> : null}
-            </button>
-          );
-        })}
+        <div className="space-y-0.5">
+          {items.map((item) => {
+            const Icon = item.icon;
+            return (
+              <button key={item.id} className={tab === item.id ? "active" : ""} onClick={() => setTab(item.id)}>
+                <Icon width={18} height={18} />
+                <span>{t(lang, item.label)}</span>
+                {item.id === "servers" ? <em>{state.servers.filter((server) => !server.info && !server.isDivider).length}</em> : null}
+              </button>
+            );
+          })}
+        </div>
       </nav>
-      <div className="side-foot shrink-0 pt-3" style={{ borderTop: "1px solid var(--border)" }}>
+      <div className="side-foot shrink-0 pt-3 space-y-2" style={{ borderTop: "1px solid var(--border)" }}>
         <ModeSwitch />
         <div className="flex items-center gap-2">
-          <button className="import-btn h-9 min-w-0 flex-1 rounded-[12px] px-3 text-[13px] font-medium" onClick={() => setImport(true)}>
+          <button className="import-btn h-9 min-w-0 flex-1 rounded-[11px] px-3 text-[13px] font-medium whitespace-nowrap flex items-center justify-center gap-1.5" onClick={() => setImport(true)}>
             <Plus className="h-3.5 w-3.5 shrink-0" strokeWidth={2} />
             <span className="truncate">{t(lang, "addShort")}</span>
           </button>
-          <QrButton />
-          <button type="button" className="icon-btn h-9 w-9 shrink-0 rounded-[12px] flex items-center justify-center" onClick={() => setSupport(true)} aria-label={t(lang, "supportProject")} title={t(lang, "supportProject")}>
-            <Coffee className="h-4 w-4" strokeWidth={1.8} />
-          </button>
+          <QrButton className="w-9 h-9 shrink-0 rounded-[11px]" />
         </div>
-        <div className="side-version tabular-nums px-1" title={`FluxTun v${state.appVersion}`}>
+        <button type="button" className="support-btn w-full h-9 px-3 rounded-[11px] text-[13px] font-medium whitespace-nowrap flex items-center justify-center gap-1.5" onClick={() => setSupport(true)}>
+          <Coffee className="h-4 w-4 shrink-0" strokeWidth={1.8} />
+          <span className="min-w-0 truncate">{t(lang, "supportProject")}</span>
+        </button>
+        <div className="side-version tabular-nums px-1 text-[11px]" style={{ color: "var(--muted)" }} title={`FluxTun v${state.appVersion}`}>
           v{state.appVersion}
         </div>
       </div>
