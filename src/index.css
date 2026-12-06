@@ -418,16 +418,40 @@ button {
 .status-dot.bad { background: var(--bad); }
 
 .mode-switch {
+  position: relative;
   display: grid;
   grid-template-columns: 1fr 1fr;
+  align-items: center;
   height: 40px;
   padding: 4px;
   border-radius: 999px;
-  background: var(--glass);
+  background: color-mix(in srgb, var(--glass) 82%, transparent);
   border: 1px solid var(--stroke);
+  overflow: hidden;
+}
+
+.mode-switch-thumb {
+  position: absolute;
+  top: 4px;
+  bottom: 4px;
+  left: 4px;
+  width: calc(50% - 4px);
+  border-radius: 999px;
+  translate: 0 0 !important;
+  background: linear-gradient(180deg, color-mix(in srgb, var(--accent) 82%, white), var(--accent));
+  box-shadow: 0 3px 10px color-mix(in srgb, var(--accent) 32%, transparent);
+  transition: transform 250ms cubic-bezier(0.22, 1, 0.36, 1), background 220ms ease, box-shadow 220ms ease;
+  will-change: transform;
+}
+
+.mode-switch[data-mode="tun"] .mode-switch-thumb {
+  transform: translateX(100%);
 }
 
 .mode-switch button {
+  position: relative;
+  z-index: 10;
+  height: 100%;
   border: 0;
   background: transparent;
   border-radius: 999px;
@@ -436,15 +460,29 @@ button {
   font-size: 13.5px;
   font-weight: 600;
   letter-spacing: -0.01em;
+  transition: color 200ms ease;
 }
 
 .mode-switch button.active {
-  color: white;
-  background: linear-gradient(180deg, color-mix(in srgb, var(--accent) 88%, white), var(--accent));
-  box-shadow: 0 6px 16px color-mix(in srgb, var(--accent) 40%, transparent);
+  color: #ffffff;
+  background: transparent;
+  box-shadow: none;
 }
 
-.shell[data-theme="light"] .mode-switch button.active { color: #1c2030; }
+.shell[data-theme="light"] .mode-switch-thumb,
+.shell[data-theme="monochrome"] .mode-switch-thumb {
+  background: #ffffff;
+  box-shadow: 0 2px 8px rgba(15, 23, 42, 0.12);
+}
+
+.shell[data-theme="monochrome"] .mode-switch-thumb {
+  box-shadow: 0 2px 8px rgba(0, 0, 0, 0.4);
+}
+
+.shell[data-theme="light"] .mode-switch button.active,
+.shell[data-theme="monochrome"] .mode-switch button.active {
+  color: #0f172a;
+}
 
 .import-btn,
 .ghost-btn,
@@ -744,13 +782,13 @@ button {
   position: relative;
   display: flex;
   align-items: center;
-  gap: 10px;
+  gap: 8px;
   width: 100%;
   border: 0;
   background: transparent;
   color: var(--muted);
   border-radius: 12px;
-  padding: 8px 10px 8px 12px;
+  padding: 0 12px;
   text-align: left;
   font-size: 13px;
 }
@@ -773,14 +811,14 @@ button {
 
 .side-nav em {
   margin-left: auto;
-  min-width: 24px;
-  height: 20px;
-  padding: 0 6px;
+  min-width: 28px;
+  height: 22px;
+  padding: 0 8px;
   border-radius: 999px;
   background: color-mix(in srgb, var(--accent) 24%, transparent);
   color: var(--text);
   font-style: normal;
-  font-size: 11px;
+  font-size: 11.5px;
   font-weight: 600;
   line-height: 1;
   font-variant-numeric: tabular-nums;
@@ -2173,11 +2211,6 @@ button {
 .shell[data-theme="monochrome"] .ping.slow { color: #a8a8a8; }
 .shell[data-theme="monochrome"] .ping.bad { color: #8f8f8f; }
 
-.shell[data-theme="monochrome"] .mode-switch button.active {
-  color: #000000;
-  background: #ffffff;
-  box-shadow: none;
-}
 .shell[data-theme="monochrome"] .primary {
   color: #000000;
   background: #ffffff;
@@ -2441,41 +2474,49 @@ button {
 
 .glass-pill {
   position: relative;
-  overflow: hidden;
   border-radius: 9999px !important;
-  transition: all 0.18s cubic-bezier(0.22, 1, 0.36, 1);
+  border: 1px solid transparent !important;
+  background-origin: border-box !important;
+  background-clip: padding-box, border-box !important;
+  transition: transform 0.18s cubic-bezier(0.22, 1, 0.36, 1), box-shadow 0.22s ease, filter 0.22s ease;
   white-space: nowrap;
 }
 
 .shell[data-theme="dark"] .glass-pill,
 .shell[data-theme="monochrome"] .glass-pill {
-  background: linear-gradient(180deg, rgba(255, 255, 255, 0.16) 0%, rgba(255, 255, 255, 0.05) 52%, rgba(255, 255, 255, 0.09) 100%) !important;
-  border: 1px solid rgba(255, 255, 255, 0.24) !important;
-  box-shadow: inset 0 1.5px 0.5px rgba(255, 255, 255, 0.48), inset 0 -1px 1px rgba(255, 255, 255, 0.14), 0 6px 16px rgba(0, 0, 0, 0.45) !important;
-  backdrop-filter: blur(20px) saturate(180%) !important;
-  -webkit-backdrop-filter: blur(20px) saturate(180%) !important;
+  background-color: transparent !important;
+  background-image:
+    linear-gradient(180deg, rgba(255, 255, 255, 0.14) 0%, rgba(255, 255, 255, 0.04) 55%, rgba(255, 255, 255, 0.08) 100%),
+    linear-gradient(135deg, rgba(255, 255, 255, 0.45) 0%, rgba(255, 255, 255, 0.08) 45%, rgba(255, 255, 255, 0.25) 100%) !important;
+  box-shadow: inset 0 1px 0.5px rgba(255, 255, 255, 0.45), 0 6px 18px rgba(0, 0, 0, 0.45) !important;
+  backdrop-filter: blur(22px) saturate(180%) !important;
+  -webkit-backdrop-filter: blur(22px) saturate(180%) !important;
   color: #FFFFFF !important;
 }
 
 .shell[data-theme="dark"] .glass-pill:hover,
 .shell[data-theme="monochrome"] .glass-pill:hover {
-  background: linear-gradient(180deg, rgba(255, 255, 255, 0.22) 0%, rgba(255, 255, 255, 0.08) 52%, rgba(255, 255, 255, 0.13) 100%) !important;
-  border-color: rgba(255, 255, 255, 0.38) !important;
-  box-shadow: inset 0 1.5px 0.5px rgba(255, 255, 255, 0.62), inset 0 -1px 1px rgba(255, 255, 255, 0.2), 0 8px 20px rgba(0, 0, 0, 0.5) !important;
+  filter: brightness(1.12);
+  box-shadow: inset 0 1px 0.5px rgba(255, 255, 255, 0.65), 0 8px 22px rgba(0, 0, 0, 0.52) !important;
 }
 
 .shell[data-theme="light"] .glass-pill {
-  background: linear-gradient(180deg, rgba(255, 255, 255, 0.96) 0%, rgba(241, 245, 249, 0.72) 55%, rgba(255, 255, 255, 0.88) 100%) !important;
-  border: 1px solid rgba(15, 23, 42, 0.15) !important;
-  box-shadow: inset 0 1.5px 0.5px rgba(255, 255, 255, 1), inset 0 -1px 1px rgba(15, 23, 42, 0.06), 0 4px 12px rgba(15, 23, 42, 0.08) !important;
-  backdrop-filter: blur(20px) saturate(180%) !important;
-  -webkit-backdrop-filter: blur(20px) saturate(180%) !important;
+  background-color: transparent !important;
+  background-image:
+    linear-gradient(180deg, rgba(255, 255, 255, 0.94) 0%, rgba(241, 245, 249, 0.72) 55%, rgba(255, 255, 255, 0.86) 100%),
+    linear-gradient(135deg, rgba(255, 255, 255, 1) 0%, rgba(15, 23, 42, 0.14) 50%, rgba(255, 255, 255, 0.9) 100%) !important;
+  box-shadow: inset 0 1px 0.5px rgba(255, 255, 255, 1), 0 4px 12px rgba(15, 23, 42, 0.08) !important;
+  backdrop-filter: blur(22px) saturate(180%) !important;
+  -webkit-backdrop-filter: blur(22px) saturate(180%) !important;
   color: #0F172A !important;
 }
 
 .shell[data-theme="light"] .glass-pill:hover {
-  background: linear-gradient(180deg, rgba(255, 255, 255, 1) 0%, rgba(241, 245, 249, 0.85) 100%) !important;
-  border-color: rgba(15, 23, 42, 0.25) !important;
+  filter: brightness(1.03);
+  background-image:
+    linear-gradient(180deg, rgba(255, 255, 255, 0.97) 0%, rgba(241, 245, 249, 0.78) 55%, rgba(255, 255, 255, 0.9) 100%),
+    linear-gradient(135deg, rgba(255, 255, 255, 1) 0%, rgba(15, 23, 42, 0.16) 50%, rgba(255, 255, 255, 0.94) 100%) !important;
+  box-shadow: inset 0 1px 0.5px rgba(255, 255, 255, 1), 0 6px 16px rgba(15, 23, 42, 0.12) !important;
 }
 
 .glass-pill:active {

@@ -43,11 +43,11 @@ export function Sidebar() {
           {items.map((item) => {
             const Icon = item.icon;
             return (
-              <button key={item.id} className={tab === item.id ? "active" : ""} onClick={() => setTab(item.id)}>
+              <button key={item.id} className={`gap-2 px-3${tab === item.id ? " active" : ""}`} onClick={() => setTab(item.id)}>
                 <Icon className="w-4 h-4 shrink-0" />
                 <span className="whitespace-nowrap">{t(lang, item.label)}</span>
                 {item.id === "servers" ? (
-                  <em className="ml-auto inline-flex items-center justify-center min-w-[24px] h-[20px] px-1.5 rounded-full text-[11px] font-semibold leading-none tabular-nums shrink-0">
+                  <em className="ml-auto inline-flex items-center justify-center min-w-[28px] h-[22px] px-2 rounded-full text-[11.5px] font-semibold leading-none tabular-nums shrink-0">
                     {state.servers.filter((server) => !server.info && !server.isDivider).length}
                   </em>
                 ) : null}
