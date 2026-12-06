@@ -138,7 +138,7 @@ export function HomeView() {
       <section className="telemetry">
         <div className="section-label">{t(lang, "telemetry")}</div>
         <div className="grid grid-cols-2 gap-3">
-          <article className="speed-card down glass min-h-[104px]">
+          <article className="speed-card down glass h-[56px]">
             <div className="speed-meta">
               <DownIcon width={14} height={14} />
               <span>{t(lang, "download")}</span>
@@ -146,7 +146,7 @@ export function HomeView() {
             <div className="speed-value tabular-nums">{formatRate(downNow)}</div>
             <Sparkline values={history.map((sample) => sample.down)} gradientId="spark-down" color="#38BDF8" />
           </article>
-          <article className="speed-card up glass min-h-[104px]">
+          <article className="speed-card up glass h-[56px]">
             <div className="speed-meta">
               <UpIcon width={14} height={14} />
               <span>{t(lang, "upload")}</span>
@@ -201,7 +201,7 @@ export function HomeView() {
               <RefreshCwIcon className={pinging ? "icon-spin" : ""} width={15} height={15} />
             </button>
           </div>
-          <div className="quick-grid grid grid-cols-2 gap-2.5 overflow-hidden">
+          <div className="quick-grid grid grid-cols-2 gap-3 overflow-hidden">
             {quick.length === 0 ? (
               <p className="text-sm" style={{ color: "var(--muted)" }}>{t(lang, "emptyServers")}</p>
             ) : quick.map((item) => (

@@ -7,7 +7,7 @@ import { t } from "../lib/i18n";
 import { useApp } from "../store/useApp";
 import type { Tab } from "../types";
 
-const items: Array<{ id: Tab; icon: ComponentType<{ className?: string }>; label: "navHome" | "navServers" | "navRouting" | "navLogs" | "settings" }> = [
+const items: Array<{ id: Tab; icon: ComponentType<{ className?: string; strokeWidth?: number }>; label: "navHome" | "navServers" | "navRouting" | "navLogs" | "settings" }> = [
   { id: "home", icon: HomeIcon, label: "navHome" },
   { id: "servers", icon: ServersIcon, label: "navServers" },
   { id: "routing", icon: RouteIcon, label: "navRouting" },
@@ -22,6 +22,7 @@ export function Sidebar() {
   const setImport = useApp((store) => store.setImport);
   const setSupport = useApp((store) => store.setSupport);
   const lang = state.settings.language;
+  const inactiveIcon = state.settings.theme === "light" ? "text-slate-600" : "text-neutral-300";
   const connected = state.connection.status === "connected";
   const connecting = state.connection.status === "connecting";
   const statusText = connected
@@ -30,7 +31,7 @@ export function Sidebar() {
       ? t(lang, "statusConnecting")
       : t(lang, "badgeOff");
   return (
-    <aside className="sidebar no-scrollbar w-[248px] shrink-0 h-full flex flex-col p-3">
+    <aside className="sidebar no-scrollbar w-[258px] shrink-0 h-full flex flex-col p-3">
       <div className={`side-status shrink-0 ${connected ? "on" : ""}`}>
         <span className={connected ? "side-status-dot on" : "side-status-dot"} aria-hidden />
         <span className="min-w-0 truncate text-[12.5px] font-medium" style={{ fontVariantNumeric: "tabular-nums" }}>{statusText}</span>
@@ -44,10 +45,10 @@ export function Sidebar() {
             const Icon = item.icon;
             return (
               <button key={item.id} className={`gap-2 px-3${tab === item.id ? " active" : ""}`} onClick={() => setTab(item.id)}>
-                <Icon className="w-4 h-4 shrink-0" />
+                <Icon className={`w-[18px] h-[18px] shrink-0 ${tab === item.id ? "" : inactiveIcon}`} strokeWidth={2} />
                 <span className="whitespace-nowrap">{t(lang, item.label)}</span>
                 {item.id === "servers" ? (
-                  <em className="ml-auto inline-flex items-center justify-center min-w-[28px] h-[22px] px-2 rounded-full text-[11.5px] font-semibold leading-none tabular-nums shrink-0">
+                  <em className="ml-auto inline-flex items-center justify-center min-w-[28px] h-[22px] px-2.5 rounded-full text-[11.5px] font-semibold leading-none tabular-nums shrink-0">
                     {state.servers.filter((server) => !server.info && !server.isDivider).length}
                   </em>
                 ) : null}
