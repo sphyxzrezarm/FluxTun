@@ -139,20 +139,28 @@ export function HomeView() {
         <div className="section-label">{t(lang, "telemetry")}</div>
         <div className="grid grid-cols-2 gap-3">
           <article className="speed-card down glass h-[56px]">
-            <div className="speed-meta">
-              <DownIcon width={14} height={14} />
-              <span>{t(lang, "download")}</span>
+            <div className="relative z-10">
+              <div className="speed-meta">
+                <DownIcon width={14} height={14} />
+                <span>{t(lang, "download")}</span>
+              </div>
+              <div className="speed-value tabular-nums">{formatRate(downNow)}</div>
             </div>
-            <div className="speed-value tabular-nums">{formatRate(downNow)}</div>
-            <Sparkline values={history.map((sample) => sample.down)} gradientId="spark-down" color="#38BDF8" />
+            <div className="absolute inset-x-0 bottom-0 h-[55%] pointer-events-none">
+              <Sparkline values={history.map((sample) => sample.down)} gradientId="spark-down" color="#38BDF8" />
+            </div>
           </article>
           <article className="speed-card up glass h-[56px]">
-            <div className="speed-meta">
-              <UpIcon width={14} height={14} />
-              <span>{t(lang, "upload")}</span>
+            <div className="relative z-10">
+              <div className="speed-meta">
+                <UpIcon width={14} height={14} />
+                <span>{t(lang, "upload")}</span>
+              </div>
+              <div className="speed-value tabular-nums">{formatRate(upNow)}</div>
             </div>
-            <div className="speed-value tabular-nums">{formatRate(upNow)}</div>
-            <Sparkline values={history.map((sample) => sample.up)} gradientId="spark-up" color="#818CF8" colorEnd="#34D399" />
+            <div className="absolute inset-x-0 bottom-0 h-[55%] pointer-events-none">
+              <Sparkline values={history.map((sample) => sample.up)} gradientId="spark-up" color="#818CF8" colorEnd="#34D399" />
+            </div>
           </article>
         </div>
         <div className="tele-stats glass grid grid-cols-3 py-2.5 px-4">
