@@ -1,4 +1,4 @@
-import { useEffect } from "react";
+import { useEffect, useState } from "react";
 import { AnimatePresence, motion } from "framer-motion";
 import { AddConfigurationModal } from "./components/AddConfigurationModal";
 import { AdminDialog } from "./components/AdminDialog";
@@ -9,9 +9,11 @@ import { RoutingView } from "./components/RoutingView";
 import { ServersView } from "./components/ServersView";
 import { SettingsView } from "./components/SettingsView";
 import { Sidebar } from "./components/Sidebar";
+import { SnowfallOverlay } from "./components/SnowfallOverlay";
 import { TitleBar } from "./components/TitleBar";
 import { Toasts } from "./components/Toasts";
 import { isTauri } from "./lib/tauri";
+import { readSnowfall, subscribeSnowfall } from "./lib/snowfall";
 import { useApp } from "./store/useApp";
 
 export function App() {
@@ -20,6 +22,7 @@ export function App() {
   const theme = useApp((store) => store.state.settings.theme);
   const accent = useApp((store) => store.state.settings.accent);
   const language = useApp((store) => store.state.settings.language);
+  const [snowfall, setSnowfall] = useState<boolean>(readSnowfall);
 
   useEffect(() => {
     document.body.classList.toggle("browser-preview", !isTauri());
@@ -40,6 +43,11 @@ export function App() {
   }, [language]);
 
   useEffect(() => {
+    const sync = () => setSnowfall(readSnowfall());
+    return subscribeSnowfall(sync);
+  }, []);
+
+  useEffect(() => {
     const onKey = (event: KeyboardEvent) => {
       if (!(event.ctrlKey || event.metaKey) || event.key.toLowerCase() !== "v") return;
       const target = event.target as HTMLElement | null;
@@ -55,6 +63,7 @@ export function App() {
 
   return (
     <div className="shell" data-theme={theme} data-accent={accent}>
+      {snowfall ? <SnowfallOverlay theme={theme} /> : null}
       <TitleBar />
       {ready ? (
         <div className="workspace">

@@ -254,6 +254,8 @@ button {
 }
 
 .workspace {
+  position: relative;
+  z-index: 1;
   flex: 1;
   min-height: 0;
   display: flex;
@@ -277,6 +279,8 @@ button {
 }
 
 .titlebar {
+  position: relative;
+  z-index: 1;
   height: 36px;
   display: flex;
   align-items: center;

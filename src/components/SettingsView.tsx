@@ -1,8 +1,9 @@
 import { useEffect, useState } from "react";
 import { emit } from "@tauri-apps/api/event";
-import { Check } from "lucide-react";
+import { Check, Snowflake } from "lucide-react";
 import { invoke, onEvent } from "../lib/api";
 import { writeStoredTheme } from "../lib/theme";
+import { readSnowfall, writeSnowfall } from "../lib/snowfall";
 import { GlassSelect } from "./GlassSelect";
 import { Switch } from "./Switch";
 import { t } from "../lib/i18n";
@@ -29,6 +30,7 @@ export function SettingsView() {
   const [update, setUpdate] = useState<UpdateInfo | null>(null);
   const [progress, setProgress] = useState<UpdateProgress | null>(null);
   const [installing, setInstalling] = useState(false);
+  const [snowfall, setSnowfall] = useState<boolean>(readSnowfall);
 
   useEffect(() => {
     let dispose = () => {};
@@ -138,6 +140,21 @@ export function SettingsView() {
                   </button>
                 ))}
               </div>
+            </div>
+            <div className="settings-divider ml-4 mr-0" />
+            <div className="settings-row px-4 py-3.5">
+              <div className="mb-2 flex items-center gap-2 text-[14px] font-medium leading-[1.35] tracking-[-0.01em]">
+                <Snowflake className="h-4 w-4 shrink-0" style={{ color: "var(--muted)" }} />
+                <span>{lang === "ru" ? "Снежинки на фоне" : "Background snowflakes"}</span>
+              </div>
+              <Switch
+                label={lang === "ru" ? "Плавный снегопад на фоне окна приложения" : "Gentle falling snow effect in the background"}
+                on={snowfall}
+                onChange={(value) => {
+                  setSnowfall(value);
+                  writeSnowfall(value);
+                }}
+              />
             </div>
           </div>
         </section>
