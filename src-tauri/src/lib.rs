@@ -103,6 +103,11 @@ pub fn run() {
                         api.prevent_close();
                         overlay::set_enabled(window.app_handle(), false);
                     }
+                    WindowEvent::Resized(size) => {
+                        if let Some(overlay) = window.app_handle().get_webview_window("overlay") {
+                            overlay::place_top_right_sized(&overlay, size.width);
+                        }
+                    }
                     _ => {}
                 }
                 return;

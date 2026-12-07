@@ -281,18 +281,21 @@ async fn lookup_exit(port: u16) -> Option<(String, String)> {
     Some((ip, code))
 }
 
-/// Logical size from `tauri.conf.json`. Physical placement is `screen - 440 - 16` at 100% scale.
+/// The overlay page owns the window size. Placement keeps the current window at the top-right corner.
 pub fn place_top_right(window: &tauri::WebviewWindow) {
-    const WIDTH: f64 = 440.0;
-    const HEIGHT: f64 = 120.0;
-    let _ = window.set_size(tauri::LogicalSize::new(WIDTH, HEIGHT));
-    if let Some(position) = top_right_position(window) {
+    let Ok(size) = window.outer_size() else {
+        return;
+    };
+    place_top_right_sized(window, size.width);
+}
+
+pub fn place_top_right_sized(window: &tauri::WebviewWindow, width: u32) {
+    if let Some(position) = top_right_position(window, width) {
         let _ = window.set_position(position);
     }
 }
 
-fn top_right_position(window: &tauri::WebviewWindow) -> Option<tauri::PhysicalPosition<i32>> {
-    const WIDTH: f64 = 440.0;
+fn top_right_position(window: &tauri::WebviewWindow, width: u32) -> Option<tauri::PhysicalPosition<i32>> {
     const MARGIN: f64 = 16.0;
     let monitor = window
         .primary_monitor()
@@ -302,10 +305,9 @@ fn top_right_position(window: &tauri::WebviewWindow) -> Option<tauri::PhysicalPo
     let origin = monitor.position();
     let area = monitor.size();
     let scale = monitor.scale_factor();
-    let width = (WIDTH * scale).round() as i32;
     let margin = (MARGIN * scale).round() as i32;
     Some(tauri::PhysicalPosition::new(
-        origin.x + area.width as i32 - width - margin,
+        origin.x + area.width as i32 - width as i32 - margin,
         origin.y + margin,
     ))
 }
@@ -322,7 +324,10 @@ pub fn show_no_activate(window: &tauri::WebviewWindow) {
         let Ok(hwnd) = window.hwnd() else {
             return;
         };
-        let position = top_right_position(window);
+        let position = window
+            .outer_size()
+            .ok()
+            .and_then(|size| top_right_position(window, size.width));
         let mut flags = SWP_NOSIZE | SWP_NOACTIVATE | SWP_SHOWWINDOW;
         let (x, y) = match position {
             Some(position) => (position.x, position.y),

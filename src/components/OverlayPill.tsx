@@ -1,5 +1,6 @@
-import { useEffect, useState } from 'react';
+import { useEffect, useRef, useState } from 'react';
 import { listen } from "@tauri-apps/api/event";
+import { cursorPosition, getCurrentWindow, LogicalSize } from "@tauri-apps/api/window";
 import { AnimatePresence, motion } from "framer-motion";
 
 import { api, invoke, onEvent } from "../lib/api";
@@ -32,6 +33,7 @@ export function OverlayPill() {
   });
   const [isHovered, setIsHovered] = useState(false);
   const [busy, setBusy] = useState(false);
+  const pillRef = useRef<HTMLDivElement | null>(null);
   const [theme, setTheme] = useState<Theme>(() => readStoredTheme() ?? "dark");
   const lang: Language = data.language === "en" ? "en" : "ru";
   const mono = theme === "monochrome";
@@ -81,6 +83,97 @@ export function OverlayPill() {
     return () => stop();
   }, []);
 
+  useEffect(() => {
+    const node = pillRef.current;
+    if (!node) return;
+    const window_ = getCurrentWindow();
+    let frame = 0;
+    let width = 0;
+    let height = 0;
+
+    const commit = (nextWidth: number, nextHeight: number) => {
+      if (nextWidth === width && nextHeight === height) return;
+      width = nextWidth;
+      height = nextHeight;
+      void window_.setSize(new LogicalSize(nextWidth, nextHeight)).catch(() => {});
+    };
+
+    const observer = new ResizeObserver((entries) => {
+      const entry = entries[0];
+      const box = entry?.borderBoxSize?.[0];
+      const nextWidth = Math.ceil(box ? box.inlineSize : node.offsetWidth);
+      const nextHeight = Math.ceil(box ? box.blockSize : node.offsetHeight);
+      cancelAnimationFrame(frame);
+      frame = requestAnimationFrame(() => commit(nextWidth, nextHeight));
+    });
+
+    observer.observe(node);
+    return () => {
+      cancelAnimationFrame(frame);
+      observer.disconnect();
+    };
+  }, []);
+
+  useEffect(() => {
+    const window_ = getCurrentWindow();
+    let disposed = false;
+    let ignoring = false;
+    let timer = 0;
+
+    const apply = async (next: boolean) => {
+      if (next === ignoring) return;
+      ignoring = next;
+      try {
+        await window_.setIgnoreCursorEvents(next);
+      } catch {
+        ignoring = !next;
+      }
+    };
+
+    const sync = (inside: boolean) => {
+      if (disposed) return;
+      void apply(!inside);
+      setIsHovered(inside);
+    };
+
+    const onMove = (event: MouseEvent) => {
+      if (pillRef.current?.contains(event.target as Node)) sync(true);
+    };
+    const onLeave = () => sync(false);
+
+    window.addEventListener("mousemove", onMove);
+    document.addEventListener("mouseleave", onLeave);
+
+    const tick = async () => {
+      try {
+        const [cursor, position, scale] = await Promise.all([
+          cursorPosition(),
+          window_.innerPosition(),
+          window_.scaleFactor(),
+        ]);
+        const node = pillRef.current;
+        if (disposed || !node) return;
+        const rect = node.getBoundingClientRect();
+        const x = (cursor.x - position.x) / scale;
+        const y = (cursor.y - position.y) / scale;
+        sync(x >= rect.left && x < rect.right && y >= rect.top && y < rect.bottom);
+      } catch {
+      } finally {
+        if (!disposed) timer = window.setTimeout(tick, 60);
+      }
+    };
+
+    void tick();
+
+    return () => {
+      disposed = true;
+      window.clearTimeout(timer);
+      window.removeEventListener("mousemove", onMove);
+      document.removeEventListener("mouseleave", onLeave);
+      void window_.setIgnoreCursorEvents(false).catch(() => {});
+    };
+  }, []);
+
   async function toggleVpn() {
     if (busy) return;
     setBusy(true);
@@ -128,9 +221,10 @@ export function OverlayPill() {
       : "bg-white/[0.08] hover:bg-white/[0.14] text-white border border-white/[0.14] font-medium";
 
   return (
-    <div className="pointer-events-none flex h-full w-full items-start justify-end bg-transparent px-2 pt-2">
+    <div className="pointer-events-none flex h-full w-full items-start justify-end bg-transparent">
       <motion.div
-        className={`pointer-events-auto w-max max-w-full border select-none px-3 py-2 text-xs ${capsuleClass}`}
+        ref={pillRef}
+        className={`pointer-events-auto w-max max-w-[720px] border select-none px-3 py-2 text-xs ${capsuleClass}`}
         initial={{ opacity: 0, y: -8, scale: 0.97, borderRadius: 20 }}
         animate={{
           opacity: 1,
