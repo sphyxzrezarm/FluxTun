@@ -336,6 +336,7 @@ pub fn show_no_activate(window: &tauri::WebviewWindow) {
             ShowWindow(hwnd.0, SW_SHOWNOACTIVATE);
             SetWindowPos(hwnd.0, topmost, x, y, 0, 0, flags);
         }
+        let _ = window.set_shadow(false);
     }
     #[cfg(not(windows))]
     {

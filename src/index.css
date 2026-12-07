@@ -72,7 +72,10 @@ body {
 
 html.overlay-mode,
 html.overlay-mode body,
-html.overlay-mode #root {
+html.overlay-mode #root,
+html.overlay-window,
+html.overlay-window body,
+html.overlay-window #root {
   background: transparent !important;
   background-color: transparent !important;
   box-shadow: none !important;

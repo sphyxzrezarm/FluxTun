@@ -88,7 +88,6 @@ export function OverlayPill() {
       if (data.connected) await api.disconnect();
       else await api.connect();
     } catch {
-      /* the next telemetry tick keeps the real status */
     } finally {
       setBusy(false);
     }
@@ -98,36 +97,35 @@ export function OverlayPill() {
     try {
       await invoke("set_overlay_visible", { visible: false });
     } catch {
-      /* the visibility event keeps the toggle on the real state */
     }
   }
 
   const ip = data.externalIp.trim() || t(lang, "overlayLocalIp");
 
   const capsuleClass = light
-    ? "bg-[#F8FAFC] text-slate-900 border-slate-300 shadow-[0_8px_24px_rgba(15,23,42,0.22)]"
+    ? "bg-white/92 backdrop-blur-2xl border border-slate-300/90 text-slate-900"
     : mono
-      ? "border-white/15 bg-[#050505]/95 text-white shadow-[0_8px_32px_rgba(0,0,0,0.6)] backdrop-blur-xl"
-      : "border-white/15 bg-[#0F1219]/85 text-white shadow-[0_8px_32px_rgba(0,0,0,0.6)] backdrop-blur-xl";
-  const topMuted = light ? "text-slate-700" : "text-white/90";
-  const ipClass = light ? "text-slate-900 font-semibold" : "text-white";
-  const dividerClass = light ? "border-slate-200" : "border-white/10";
+      ? "bg-[#141417]/78 backdrop-blur-2xl border border-white/[0.16] text-white"
+      : "bg-[#161822]/80 backdrop-blur-2xl border border-white/[0.15] text-white";
+  const topMuted = light ? "text-slate-700" : "text-white/80";
+  const ipClass = light ? "text-slate-900 font-semibold" : "text-white font-semibold";
+  const dividerClass = light ? "border-slate-300/80" : "border-white/[0.12]";
   const toggleClass = data.connected
     ? light
-      ? "bg-rose-100 hover:bg-rose-200 text-rose-800 border-rose-300 font-semibold"
+      ? "bg-rose-100 hover:bg-rose-200 text-rose-800 border border-rose-300 font-semibold"
       : mono
-        ? "bg-white text-black font-semibold hover:bg-neutral-200 border-white/40"
-        : "border-white/15 bg-white/10 text-white hover:bg-white/20 font-semibold"
+        ? "bg-white text-black font-semibold hover:bg-neutral-200 border-transparent"
+        : "bg-white/[0.12] hover:bg-white/[0.2] text-white border border-white/[0.16] font-semibold"
     : light
-      ? "bg-indigo-600 hover:bg-indigo-700 text-white font-semibold shadow-xs border-indigo-600"
+      ? "bg-indigo-600 hover:bg-indigo-700 text-white border border-indigo-600 font-semibold"
       : mono
-        ? "bg-white text-black font-semibold hover:bg-neutral-200 border-white/40"
-        : "border-white/15 bg-white/10 text-white hover:bg-white/20 font-semibold";
+        ? "bg-white text-black font-semibold hover:bg-neutral-200 border-transparent"
+        : "bg-white/[0.12] hover:bg-white/[0.2] text-white border border-white/[0.16] font-semibold";
   const hideClass = light
-    ? "bg-slate-200/90 hover:bg-slate-300 text-slate-900 border-slate-300 font-medium"
+    ? "bg-slate-200/90 hover:bg-slate-300 text-slate-900 border border-slate-300 font-medium"
     : mono
-      ? "bg-white/15 hover:bg-white/25 text-white border-white/30 font-medium"
-      : "border-white/15 bg-white/10 text-white hover:bg-white/20 font-medium";
+      ? "bg-white/[0.10] hover:bg-white/[0.18] text-white border border-white/[0.18] font-medium"
+      : "bg-white/[0.08] hover:bg-white/[0.14] text-white border border-white/[0.14] font-medium";
 
   return (
     <div className="pointer-events-none flex h-full w-full items-start justify-end bg-transparent px-2 pt-2">
