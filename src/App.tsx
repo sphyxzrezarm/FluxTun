@@ -2,6 +2,7 @@ import { useEffect, useState } from "react";
 import { AnimatePresence, motion } from "framer-motion";
 import { AddConfigurationModal } from "./components/AddConfigurationModal";
 import { AdminDialog } from "./components/AdminDialog";
+import { ConflictWarningModal } from "./components/ConflictWarningModal";
 import { SupportModal } from "./components/SupportModal";
 import { HomeView } from "./components/HomeView";
 import { LogsView } from "./components/LogsView";
@@ -13,8 +14,10 @@ import { SnowfallOverlay } from "./components/SnowfallOverlay";
 import { TitleBar } from "./components/TitleBar";
 import { Toasts } from "./components/Toasts";
 import { isTauri } from "./lib/tauri";
+import { invoke } from "./lib/api";
 import { readSnowfall, subscribeSnowfall } from "./lib/snowfall";
 import { useApp } from "./store/useApp";
+import type { ConflictingApp } from "./types";
 
 export function App() {
   const ready = useApp((store) => store.ready);
@@ -23,6 +26,7 @@ export function App() {
   const accent = useApp((store) => store.state.settings.accent);
   const language = useApp((store) => store.state.settings.language);
   const [snowfall, setSnowfall] = useState<boolean>(readSnowfall);
+  const [conflicts, setConflicts] = useState<ConflictingApp[] | null>(null);
 
   useEffect(() => {
     document.body.classList.toggle("browser-preview", !isTauri());
@@ -45,6 +49,21 @@ export function App() {
   useEffect(() => {
     const sync = () => setSnowfall(readSnowfall());
     return subscribeSnowfall(sync);
+  }, []);
+
+  useEffect(() => {
+    let cancelled = false;
+    const timer = window.setTimeout(() => {
+      void invoke<ConflictingApp[]>("detect_conflicting_apps")
+        .then((apps) => {
+          if (!cancelled && apps.length > 0) setConflicts(apps);
+        })
+        .catch(() => {});
+    }, 800);
+    return () => {
+      cancelled = true;
+      window.clearTimeout(timer);
+    };
   }, []);
 
   useEffect(() => {
@@ -93,6 +112,7 @@ export function App() {
       <AdminDialog />
       <SupportModal />
       <AddConfigurationModal />
+      <ConflictWarningModal apps={conflicts} onDismiss={() => setConflicts(null)} />
       <Toasts />
     </div>
   );

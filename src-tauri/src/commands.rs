@@ -1294,6 +1294,8 @@ pub fn bind(builder: tauri::Builder<tauri::Wry>) -> tauri::Builder<tauri::Wry> {
         validate_app_executable,
         list_running_executables,
         browse_app_executable,
+        detect_conflicting_apps,
+        kill_conflicting_apps,
     ])
 }
 
@@ -1311,6 +1313,16 @@ fn list_running_executables() -> Vec<String> {
 fn browse_app_executable(window: tauri::WebviewWindow) -> Result<String, String> {
     let owner = window.hwnd().map(|hwnd| hwnd.0).unwrap_or(std::ptr::null_mut());
     crate::apps::browse_app_executable(owner)
+}
+
+#[tauri::command]
+fn detect_conflicting_apps() -> Vec<crate::conflicts::ConflictingApp> {
+    crate::conflicts::detect_conflicting_apps()
+}
+
+#[tauri::command]
+fn kill_conflicting_apps(process_names: Vec<String>) -> Result<(), String> {
+    crate::conflicts::kill_conflicting_apps(process_names)
 }
 
 #[tauri::command]

@@ -1,6 +1,7 @@
 mod apps;
 mod commands;
 mod config_gen;
+mod conflicts;
 mod core;
 mod elevate;
 mod models;

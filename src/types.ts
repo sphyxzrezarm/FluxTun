@@ -113,6 +113,11 @@ export interface UpdateProgress {
   total: number;
 }
 
+export interface ConflictingApp {
+  name: string;
+  processName: string;
+}
+
 export interface Traffic {
   up: number;
   down: number;

@@ -217,6 +217,10 @@ async function mockInvoke<T>(command: string, args?: Record<string, unknown>): P
       return ["chrome.exe", "notepad.exe"] as T;
     case "browse_app_executable":
       return "" as T;
+    case "detect_conflicting_apps":
+      return [] as T;
+    case "kill_conflicting_apps":
+      return undefined as T;
     case "set_hotkey_recording":
       return undefined as T;
     case "set_overlay_visible": {
