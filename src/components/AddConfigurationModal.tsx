@@ -294,8 +294,8 @@ export function AddConfigurationModal() {
                 onClick={() => setAllowInsecure((value) => !value)}
               >
                 <span className="text-sm">{t(lang, "allowInsecure")}</span>
-                <span className="knob" aria-hidden>
-                  <i />
+                <span className={`knob glass-toggle-track${allowInsecure ? " is-on" : ""}`} aria-hidden>
+                  <i className="glass-toggle-knob" />
                 </span>
               </button>
 
