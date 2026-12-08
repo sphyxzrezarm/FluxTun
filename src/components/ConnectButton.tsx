@@ -16,7 +16,7 @@ export function ConnectButton({ status, onClick }: { status: ConnectionStatus; o
         />
       ) : null}
       <motion.button
-        className={on ? "connect-btn on" : "connect-btn"}
+        className={on ? "connect-btn on inline-flex items-center justify-center p-0 leading-none" : "connect-btn inline-flex items-center justify-center p-0 leading-none"}
         onClick={onClick}
         disabled={busy}
         whileTap={{ scale: 0.96 }}
@@ -26,7 +26,7 @@ export function ConnectButton({ status, onClick }: { status: ConnectionStatus; o
       >
         {busy ? <span className="ring" /> : null}
         <span className="power-glyph">
-          <PowerIcon />
+          <PowerIcon className="block m-0 shrink-0" />
         </span>
       </motion.button>
     </div>

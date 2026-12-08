@@ -49,7 +49,7 @@ const initial: UiState = {
     mixedPort: 0,
     subscriptionUserAgent: "auto",
     subscriptionUserAgentCustom: "",
-    pingMethod: "url",
+    pingMethod: "tcp",
     pingUrl: "http://gstatic.com",
     subscriptionAutoUpdate: readStoredSubscriptionAutoUpdate() ?? true,
     coreEngine: "auto",

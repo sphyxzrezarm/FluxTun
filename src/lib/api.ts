@@ -24,7 +24,7 @@ const demo: UiState = {
     mixedPort: 0,
     subscriptionUserAgent: "auto",
     subscriptionUserAgentCustom: "",
-    pingMethod: "url",
+    pingMethod: "tcp",
     pingUrl: "http://gstatic.com",
     subscriptionAutoUpdate: true,
     coreEngine: "auto",

@@ -523,8 +523,8 @@ fn apply_user_config(db: &mut Database) -> bool {
         settings.subscription_auto_update = auto_update;
     }
     let ping_default_version = value.get("ping_default_version").and_then(|item| item.as_u64()).unwrap_or(0);
-    if ping_default_version < 2 {
-        settings.ping_method = "url".into();
+    if ping_default_version < 3 {
+        settings.ping_method = "tcp".into();
     } else if let Some(method) = text_field(&value, &["ping_method", "pingMethod"]) {
         if matches!(method, "url" | "tcp" | "icmp") {
             settings.ping_method = method.to_string();
@@ -577,7 +577,7 @@ fn write_user_config(settings: &crate::models::Settings) -> Result<(), String> {
         "accent_color": settings.accent,
         "ping_method": settings.ping_method,
         "ping_url": settings.ping_url,
-        "ping_default_version": 2,
+        "ping_default_version": 3,
         "device_hwid": settings.device_hwid,
         "overlay_enabled": settings.overlay_enabled,
     });

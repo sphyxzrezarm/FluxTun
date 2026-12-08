@@ -1,42 +1,133 @@
-use std::io::Write;
-use std::net::{SocketAddr, TcpStream, ToSocketAddrs};
+use std::io::{ErrorKind, Read, Write};
+use std::net::{IpAddr, SocketAddr, TcpStream, ToSocketAddrs};
 use std::path::{Path, PathBuf};
 use std::process::{Command, Stdio};
 use std::time::{Duration, Instant, SystemTime, UNIX_EPOCH};
 
 use crate::config_gen;
-use crate::models::ServerNode;
+use crate::models::{ServerNode, ServerSpec};
 
 const CREATE_NO_WINDOW: u32 = 0x08000000;
 
 const URL_TIMEOUT: Duration = Duration::from_millis(4500);
 const TCP_TIMEOUT: Duration = Duration::from_millis(2500);
+const TCP_PROBE_TIMEOUT: Duration = Duration::from_millis(800);
+const TCP_FAKE_LATENCY: u128 = 6;
 
 pub async fn measure(method: &str, server: &ServerNode, test_url: &str, active: bool, proxy_port: u16, core: Option<PathBuf>) -> Option<u32> {
     if server.info {
         return None;
     }
     match method {
-        "tcp" => tcp_ping(&server.server, server.port),
+        "tcp" => tcp_ping(&server.server, server.port, tls_capable(server)),
         "icmp" => icmp_ping(&server.server),
         _ => url_ping(server, test_url, active, proxy_port, core.as_deref()).await,
     }
 }
 
-pub fn tcp_ping(host: &str, port: u16) -> Option<u32> {
+fn tls_capable(server: &ServerNode) -> bool {
+    match &server.spec {
+        ServerSpec::Vless { tls, .. } | ServerSpec::Vmess { tls, .. } | ServerSpec::Trojan { tls, .. } => {
+            tls.as_ref().is_some_and(|tls| tls.enabled)
+        }
+        ServerSpec::External { outbound, .. } => outbound.get("tls").is_some(),
+        ServerSpec::Shadowsocks { .. } => false,
+    }
+}
+
+pub fn tcp_ping(host: &str, port: u16, expect_tls: bool) -> Option<u32> {
     if host.is_empty() || port == 0 {
         return None;
     }
-    let start = Instant::now();
+    let local = is_local_host(host);
     let addrs = (host, port).to_socket_addrs().ok()?;
     let mut ordered: Vec<SocketAddr> = addrs.collect();
     ordered.sort_by_key(|addr| if addr.is_ipv4() { 0 } else { 1 });
     for addr in ordered {
-        if TcpStream::connect_timeout(&addr, TCP_TIMEOUT).is_ok() {
-            return Some(start.elapsed().as_millis().min(60_000) as u32);
+        let start = Instant::now();
+        let Ok(mut stream) = TcpStream::connect_timeout(&addr, TCP_TIMEOUT) else {
+            continue;
+        };
+        let elapsed = start.elapsed().as_millis();
+        if !local && elapsed < TCP_FAKE_LATENCY {
+            continue;
         }
+        if expect_tls && !probe_tunnel(&mut stream, host) {
+            continue;
+        }
+        return Some(elapsed.min(60_000) as u32);
     }
     None
+}
+
+fn is_local_host(host: &str) -> bool {
+    let host = host.trim().trim_matches(|ch| ch == '[' || ch == ']').to_ascii_lowercase();
+    if host == "localhost" || host.ends_with(".localhost") {
+        return true;
+    }
+    match host.parse::<IpAddr>() {
+        Ok(IpAddr::V4(ip)) => ip.is_loopback() || ip.is_private(),
+        Ok(IpAddr::V6(ip)) => ip.is_loopback(),
+        Err(_) => false,
+    }
+}
+
+fn probe_tunnel(stream: &mut TcpStream, host: &str) -> bool {
+    let _ = stream.set_nodelay(true);
+    if stream.set_read_timeout(Some(TCP_PROBE_TIMEOUT)).is_err()
+        || stream.set_write_timeout(Some(TCP_PROBE_TIMEOUT)).is_err()
+    {
+        return false;
+    }
+    if stream.write_all(&client_hello(host)).is_err() || stream.flush().is_err() {
+        return false;
+    }
+    let mut probe = [0u8; 1];
+    match stream.read(&mut probe) {
+        Ok(0) => false,
+        Ok(_) => true,
+        Err(error) => !matches!(
+            error.kind(),
+            ErrorKind::ConnectionReset
+                | ErrorKind::ConnectionAborted
+                | ErrorKind::BrokenPipe
+                | ErrorKind::UnexpectedEof
+        ),
+    }
+}
+
+fn client_hello(host: &str) -> Vec<u8> {
+    let name = host.trim().trim_matches(|ch| ch == '[' || ch == ']');
+    let bytes = name.as_bytes();
+    let mut hello = Vec::with_capacity(96);
+    hello.extend_from_slice(&[0x03, 0x03]);
+    hello.extend_from_slice(&[0x38; 32]);
+    hello.push(0);
+    hello.extend_from_slice(&[0x00, 0x02, 0x13, 0x01]);
+    hello.extend_from_slice(&[0x01, 0x00]);
+    if name.parse::<IpAddr>().is_ok() || bytes.is_empty() {
+        hello.extend_from_slice(&[0x00, 0x00]);
+    } else {
+        let mut sni = Vec::with_capacity(bytes.len() + 9);
+        sni.extend_from_slice(&((bytes.len() + 3) as u16).to_be_bytes());
+        sni.push(0);
+        sni.extend_from_slice(&(bytes.len() as u16).to_be_bytes());
+        sni.extend_from_slice(bytes);
+        hello.extend_from_slice(&((sni.len() + 4) as u16).to_be_bytes());
+        hello.extend_from_slice(&[0x00, 0x00]);
+        hello.extend_from_slice(&(sni.len() as u16).to_be_bytes());
+        hello.extend_from_slice(&sni);
+    }
+    let mut handshake = Vec::with_capacity(hello.len() + 4);
+    handshake.push(0x01);
+    let len = hello.len();
+    handshake.extend_from_slice(&[(len >> 16) as u8, (len >> 8) as u8, len as u8]);
+    handshake.extend_from_slice(&hello);
+    let mut record = Vec::with_capacity(handshake.len() + 5);
+    record.extend_from_slice(&[0x16, 0x03, 0x01]);
+    record.extend_from_slice(&(handshake.len() as u16).to_be_bytes());
+    record.extend_from_slice(&handshake);
+    record
 }
 
 pub fn icmp_ping(host: &str) -> Option<u32> {

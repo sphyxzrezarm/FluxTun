@@ -17,7 +17,7 @@ fn subscription_ua_default() -> String {
 }
 
 fn ping_method_default() -> String {
-    "url".into()
+    "tcp".into()
 }
 
 fn ping_url_default() -> String {
