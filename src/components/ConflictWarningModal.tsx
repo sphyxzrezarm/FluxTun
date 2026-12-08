@@ -7,6 +7,7 @@ import type { ConflictingApp } from "../types";
 
 export function ConflictWarningModal({ apps, onDismiss }: { apps: ConflictingApp[] | null; onDismiss: () => void }) {
   const lang = useApp((store) => store.state.settings.language);
+  const mono = useApp((store) => store.state.settings.theme === "monochrome");
   const [closing, setClosing] = useState(false);
   const open = Boolean(apps && apps.length > 0);
   const ru = lang === "ru";
@@ -48,9 +49,9 @@ export function ConflictWarningModal({ apps, onDismiss }: { apps: ConflictingApp
             <div className="flex flex-col items-center text-center">
               <div
                 className="flex h-12 w-12 items-center justify-center rounded-full"
-                style={{ background: "rgba(251, 191, 36, 0.16)" }}
+                style={{ background: mono ? "rgba(255, 255, 255, 0.1)" : "rgba(251, 191, 36, 0.16)" }}
               >
-                <AlertTriangle className="h-6 w-6" style={{ color: "#f59e0b" }} strokeWidth={2} />
+                <AlertTriangle className="h-6 w-6" style={{ color: mono ? "#e5e5e5" : "#f59e0b" }} strokeWidth={2} />
               </div>
               <h2 className="mt-3 text-[17px] font-semibold leading-[1.3] tracking-[-0.015em]">
                 {ru ? "Обнаружено конфликтующее ПО" : "Conflicting software detected"}

@@ -138,27 +138,27 @@ export function HomeView() {
       <section className="telemetry">
         <div className="section-label">{t(lang, "telemetry")}</div>
         <div className="grid grid-cols-2 gap-3">
-          <article className="speed-card down glass h-[56px]">
-            <div className="relative z-10">
+          <article className="speed-card down glass">
+            <div className="relative z-10 pb-7">
               <div className="speed-meta">
                 <DownIcon width={14} height={14} />
                 <span>{t(lang, "download")}</span>
               </div>
               <div className="speed-value tabular-nums">{formatRate(downNow)}</div>
             </div>
-            <div className="absolute inset-x-0 bottom-0 h-[55%] pointer-events-none">
+            <div className="absolute inset-x-0 bottom-0 h-[28px] pointer-events-none">
               <Sparkline values={history.map((sample) => sample.down)} gradientId="spark-down" color="#38BDF8" />
             </div>
           </article>
-          <article className="speed-card up glass h-[56px]">
-            <div className="relative z-10">
+          <article className="speed-card up glass">
+            <div className="relative z-10 pb-7">
               <div className="speed-meta">
                 <UpIcon width={14} height={14} />
                 <span>{t(lang, "upload")}</span>
               </div>
               <div className="speed-value tabular-nums">{formatRate(upNow)}</div>
             </div>
-            <div className="absolute inset-x-0 bottom-0 h-[55%] pointer-events-none">
+            <div className="absolute inset-x-0 bottom-0 h-[28px] pointer-events-none">
               <Sparkline values={history.map((sample) => sample.up)} gradientId="spark-up" color="#818CF8" colorEnd="#34D399" />
             </div>
           </article>

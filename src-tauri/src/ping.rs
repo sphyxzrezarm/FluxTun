@@ -9,7 +9,7 @@ use crate::models::ServerNode;
 
 const CREATE_NO_WINDOW: u32 = 0x08000000;
 
-const URL_TIMEOUT: Duration = Duration::from_millis(3500);
+const URL_TIMEOUT: Duration = Duration::from_millis(4500);
 const TCP_TIMEOUT: Duration = Duration::from_millis(2500);
 
 pub async fn measure(method: &str, server: &ServerNode, test_url: &str, active: bool, proxy_port: u16, core: Option<PathBuf>) -> Option<u32> {
@@ -121,10 +121,11 @@ async fn http_via_proxy(port: u16, test_url: &str) -> Option<u32> {
         .ok()?;
     let start = Instant::now();
     let response = match client.head(test_url).send().await {
-        Ok(response) => response,
-        Err(_) => client.get(test_url).send().await.ok()?,
+        Ok(response) if matches!(response.status().as_u16(), 200 | 204) => response,
+        _ => client.get(test_url).send().await.ok()?,
     };
-    if response.status().is_server_error() {
+    let status = response.status().as_u16();
+    if status != 200 && status != 204 {
         return None;
     }
     Some(start.elapsed().as_millis().min(60_000) as u32)

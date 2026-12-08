@@ -300,7 +300,7 @@ export function AddConfigurationModal() {
               </button>
 
               {error ? (
-                <p className="text-xs" style={{ color: "#fecaca" }}>
+                <p className="text-xs" style={{ color: "var(--danger)" }}>
                   {error}
                 </p>
               ) : null}

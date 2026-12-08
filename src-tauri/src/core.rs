@@ -3,7 +3,7 @@ use std::io::{BufRead, BufReader, Read, Write};
 use std::net::TcpStream;
 use std::path::{Path, PathBuf};
 use std::process::{Command, Stdio};
-use std::sync::atomic::{AtomicBool, Ordering};
+use std::sync::atomic::{AtomicBool, AtomicU32, Ordering};
 use std::sync::mpsc::{self, Receiver};
 use std::sync::{Arc, Mutex};
 use std::thread;
@@ -17,6 +17,8 @@ const CREATE_NO_WINDOW: u32 = 0x08000000;
 
 static SPEED_UP: std::sync::atomic::AtomicU64 = std::sync::atomic::AtomicU64::new(0);
 static SPEED_DOWN: std::sync::atomic::AtomicU64 = std::sync::atomic::AtomicU64::new(0);
+static ACTIVE_PID: AtomicU32 = AtomicU32::new(0);
+static ACTIVE_XRAY: AtomicBool = AtomicBool::new(false);
 
 pub fn note_speed(up: u64, down: u64) {
     SPEED_UP.store(up, Ordering::Relaxed);
@@ -97,6 +99,8 @@ impl Core {
     pub fn stop(&mut self) {
         self.generation = self.generation.wrapping_add(1);
         self.traffic.store(false, Ordering::Relaxed);
+        ACTIVE_PID.store(0, Ordering::Relaxed);
+        ACTIVE_XRAY.store(false, Ordering::Relaxed);
         if let Some(pid) = self.pid.take() {
             terminate_pid(pid);
         }
@@ -122,6 +126,8 @@ impl Core {
 
     pub fn mark_failed(&mut self, message: String) {
         self.traffic.store(false, Ordering::Relaxed);
+        ACTIVE_PID.store(0, Ordering::Relaxed);
+        ACTIVE_XRAY.store(false, Ordering::Relaxed);
         self.pid = None;
         self.job.take();
         self.status = "error".into();
@@ -185,6 +191,8 @@ impl Core {
 
         let pid = child.id();
         self.pid = Some(pid);
+        ACTIVE_PID.store(pid, Ordering::Relaxed);
+        ACTIVE_XRAY.store(engine == "xray", Ordering::Relaxed);
         self.job = assign_kill_on_close(pid);
         self.status = "connecting".into();
         self.error = None;
@@ -396,15 +404,38 @@ fn failure_line(lines: &[String]) -> String {
 }
 
 fn traffic_loop(app: AppHandle, flag: Arc<AtomicBool>) {
+    let mut previous: Option<(Instant, u64, u64)> = None;
     loop {
         if !flag.load(Ordering::Relaxed) {
+            previous = None;
             thread::sleep(Duration::from_millis(400));
             continue;
         }
-        if read_traffic(&app, &flag).is_err() {
-            thread::sleep(Duration::from_secs(1));
+        if !ACTIVE_XRAY.load(Ordering::Relaxed) && read_traffic(&app, &flag).is_ok() {
+            previous = None;
+            continue;
         }
+        sample_process_traffic(&app, &mut previous);
+        thread::sleep(Duration::from_millis(1000));
     }
+}
+
+fn sample_process_traffic(app: &AppHandle, previous: &mut Option<(Instant, u64, u64)>) {
+    use tauri::Emitter;
+    let pid = ACTIVE_PID.load(Ordering::Relaxed);
+    let Some((read, write)) = process_io(pid) else {
+        *previous = None;
+        return;
+    };
+    let now = Instant::now();
+    if let Some((last_at, last_read, last_write)) = *previous {
+        let seconds = now.duration_since(last_at).as_secs_f64().max(0.25);
+        let down = (read.saturating_sub(last_read) as f64 / seconds).round() as u64;
+        let up = (write.saturating_sub(last_write) as f64 / seconds).round() as u64;
+        note_speed(up, down);
+        let _ = app.emit("traffic", Traffic { up, down });
+    }
+    *previous = Some((now, read, write));
 }
 
 fn read_traffic(app: &AppHandle, flag: &AtomicBool) -> Result<(), ()> {
@@ -454,6 +485,32 @@ fn read_traffic(app: &AppHandle, flag: &AtomicBool) -> Result<(), ()> {
         }
     }
     Ok(())
+}
+
+fn process_io(pid: u32) -> Option<(u64, u64)> {
+    #[cfg(windows)]
+    unsafe {
+        if pid == 0 {
+            return None;
+        }
+        let handle = OpenProcess(0x1000, 0, pid);
+        if handle.is_null() {
+            return None;
+        }
+        let mut counters: IoCounters = std::mem::zeroed();
+        let ok = GetProcessIoCounters(handle, &mut counters);
+        CloseHandle(handle);
+        if ok == 0 {
+            None
+        } else {
+            Some((counters.read_transfer_count, counters.write_transfer_count))
+        }
+    }
+    #[cfg(not(windows))]
+    {
+        let _ = pid;
+        None
+    }
 }
 
 fn terminate_pid(pid: u32) {
@@ -530,6 +587,7 @@ extern "system" {
     fn CreateJobObjectW(attributes: *mut std::ffi::c_void, name: *const u16) -> *mut std::ffi::c_void;
     fn SetInformationJobObject(job: *mut std::ffi::c_void, class: i32, info: *const std::ffi::c_void, length: u32) -> i32;
     fn AssignProcessToJobObject(job: *mut std::ffi::c_void, process: *mut std::ffi::c_void) -> i32;
+    fn GetProcessIoCounters(process: *mut std::ffi::c_void, counters: *mut IoCounters) -> i32;
 }
 
 #[cfg(all(windows, target_pointer_width = "64"))]

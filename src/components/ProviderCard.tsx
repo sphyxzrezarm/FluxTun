@@ -1,6 +1,7 @@
 import { useState, type ReactNode } from "react";
 import { api } from "../lib/api";
 import { t } from "../lib/i18n";
+import { useApp } from "../store/useApp";
 import type { Language, Subscription } from "../types";
 import { ExternalLinkIcon, InfoIcon, MegaphoneIcon } from "./Icons";
 
@@ -89,8 +90,9 @@ function isClientStub(line: string) {
 }
 
 function LinkButton({ url, label }: { url: string; label: string }) {
+  const mono = useApp((store) => store.state.settings.theme === "monochrome");
   return (
-    <button type="button" className="provider-link" title={url} onClick={() => void api.openExternal(url)}>
+    <button type="button" className={`provider-link${mono ? " text-neutral-400 hover:text-white" : ""}`} title={url} onClick={() => void api.openExternal(url)}>
       <ExternalLinkIcon width={14} height={14} />
       {label}
     </button>
