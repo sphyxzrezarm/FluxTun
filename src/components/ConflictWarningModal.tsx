@@ -83,7 +83,7 @@ export function ConflictWarningModal({ apps, onDismiss }: { apps: ConflictingApp
               <button className="secondary flex-1" onClick={dismiss} disabled={closing}>
                 {ru ? "Игнорировать" : "Ignore"}
               </button>
-              <button className="primary flex flex-1 items-center justify-center gap-2" onClick={() => void closeAll()} disabled={closing}>
+              <button className="glass-prominent flex flex-1 h-10 items-center justify-center gap-2 text-[13.5px] font-semibold" onClick={() => void closeAll()} disabled={closing}>
                 {closing ? <Loader2 className="h-4 w-4 animate-spin" /> : null}
                 <span>{ru ? "Закрыть всё" : "Close all"}</span>
               </button>

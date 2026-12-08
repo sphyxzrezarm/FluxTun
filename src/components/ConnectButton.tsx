@@ -16,7 +16,7 @@ export function ConnectButton({ status, onClick }: { status: ConnectionStatus; o
         />
       ) : null}
       <motion.button
-        className={on ? "connect-btn on inline-flex items-center justify-center p-0 leading-none" : "connect-btn inline-flex items-center justify-center p-0 leading-none"}
+        className={on ? "connect-btn on relative inline-flex items-center justify-center p-0 leading-none aspect-square" : "connect-btn relative inline-flex items-center justify-center p-0 leading-none aspect-square"}
         onClick={onClick}
         disabled={busy}
         whileTap={{ scale: 0.96 }}
@@ -25,9 +25,7 @@ export function ConnectButton({ status, onClick }: { status: ConnectionStatus; o
         aria-label={on ? "Disconnect" : "Connect"}
       >
         {busy ? <span className="ring" /> : null}
-        <span className="power-glyph">
-          <PowerIcon className="block m-0 shrink-0" />
-        </span>
+        <PowerIcon className="block m-0 shrink-0" />
       </motion.button>
     </div>
   );

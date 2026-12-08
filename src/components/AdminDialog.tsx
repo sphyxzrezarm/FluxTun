@@ -15,7 +15,7 @@ export function AdminDialog() {
             <h2 className="text-[17px] font-semibold leading-[1.3] tracking-[-0.015em]">{t(lang, "needAdmin")}</h2>
             <p className="mt-2 text-[12.5px] leading-[1.45] tracking-[-0.005em]" style={{ color: "var(--muted)" }}>{t(lang, "needAdminBody")}</p>
             <div className="mt-4 flex flex-col gap-2">
-              <button className="primary" onClick={() => void relaunch()}>{t(lang, "relaunch")}</button>
+              <button className="glass-prominent h-10 px-4 text-[13.5px] font-semibold" onClick={() => void relaunch()}>{t(lang, "relaunch")}</button>
               <button className="secondary" onClick={() => setAdmin(false)}>{t(lang, "cancel")}</button>
             </div>
           </motion.div>

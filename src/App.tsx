@@ -26,6 +26,18 @@ export function App() {
   const accent = useApp((store) => store.state.settings.accent);
   const language = useApp((store) => store.state.settings.language);
   const [snowfall, setSnowfall] = useState<boolean>(readSnowfall);
+
+  useEffect(() => {
+    const handlePointerMove = (event: PointerEvent) => {
+      const target = event.target instanceof Element ? event.target.closest<HTMLElement>(".glass-pill") : null;
+      if (!target) return;
+      const rect = target.getBoundingClientRect();
+      target.style.setProperty("--mx", `${event.clientX - rect.left}px`);
+      target.style.setProperty("--my", `${event.clientY - rect.top}px`);
+    };
+    window.addEventListener("pointermove", handlePointerMove);
+    return () => window.removeEventListener("pointermove", handlePointerMove);
+  }, []);
   const [conflicts, setConflicts] = useState<ConflictingApp[] | null>(null);
 
   useEffect(() => {

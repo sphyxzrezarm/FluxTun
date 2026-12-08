@@ -310,7 +310,7 @@ export function AddConfigurationModal() {
               <button type="button" className="secondary flex-1" onClick={() => setImport(false)}>
                 {t(lang, "cancel")}
               </button>
-              <button type="button" className="primary flex-1" disabled={busy} onClick={() => void submit()}>
+              <button type="button" className="glass-prominent flex-1 h-10 text-[13.5px] font-semibold" disabled={busy} onClick={() => void submit()}>
                 {busy ? <span className="spinner" /> : t(lang, "appAdd")}
               </button>
             </div>
