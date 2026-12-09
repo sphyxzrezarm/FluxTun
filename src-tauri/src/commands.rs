@@ -391,9 +391,20 @@ fn delete_subscription(app: AppHandle, id: String) -> Result<UiState, String> {
     Ok(snapshot(&app))
 }
 
+fn prepare_import_text(app: &AppHandle, raw: &str) -> Result<String, String> {
+    parser::normalize_import_text(raw).map_err(|_| {
+        let lang = current_lang(app);
+        text(
+            &lang,
+            "Ссылка защищена закрытым шифрованием приложения Happ (crypt3) и недоступна для сторонних клиентов. Скопируйте стандартную ссылку подписки (https://) или ключ (vless://) в личном кабинете провайдера.",
+            "This link uses Happ's proprietary encryption (crypt3) and cannot be opened in third-party clients. Please copy a standard subscription URL (https://) or key (vless://) from your provider's dashboard.",
+        )
+    })
+}
+
 #[tauri::command]
 async fn import_text(app: AppHandle, text_value: String) -> Result<ImportResult, String> {
-    let trimmed = text_value.trim().to_string();
+    let trimmed = prepare_import_text(&app, &text_value)?;
     if trimmed.is_empty() {
         let lang = current_lang(&app);
         return Err(text(&lang, "Пустой буфер", "Nothing to import"));
@@ -442,7 +453,7 @@ async fn import_configuration(
     custom_name: Option<String>,
     allow_insecure: Option<bool>,
 ) -> Result<ImportResult, String> {
-    let trimmed = text_value.trim().to_string();
+    let trimmed = prepare_import_text(&app, &text_value)?;
     if trimmed.is_empty() {
         let lang = current_lang(&app);
         return Err(text(&lang, "Пустой буфер", "Nothing to import"));
@@ -452,7 +463,7 @@ async fn import_configuration(
         .filter(|value| !value.is_empty());
     let insecure = allow_insecure.unwrap_or(false);
     let result = match kind.as_str() {
-        "subscription" => {
+        "subscription" if is_subscription_url(&trimmed) => {
             let fetched = download_subscription(&app, &trimmed, false).await?;
             let state = app.state::<AppState>();
             let mut session = lock(&state.inner);
@@ -464,7 +475,7 @@ async fn import_configuration(
                 Some(insecure),
             )?
         }
-        "key" => {
+        "subscription" | "key" => {
             let mut links = parser::extract_links(&trimmed);
             if links.is_empty() {
                 links = trimmed

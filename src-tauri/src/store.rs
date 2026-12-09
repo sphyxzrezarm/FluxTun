@@ -1,8 +1,9 @@
+use std::collections::{HashMap, HashSet};
 use std::fs;
 use std::path::PathBuf;
 
 use crate::models::{text, Database, ImportResult, ServerNode, SettingsPatch};
-use crate::parser::{self, fingerprint, parse_share_link};
+use crate::parser::{self, parse_share_link};
 
 pub struct SettingsEffect {
     pub language_changed: bool,
@@ -33,10 +34,11 @@ impl Store {
             .and_then(|text| serde_json::from_str::<Database>(&text).ok())
             .unwrap_or_default();
         lift_provider_notices(&mut db);
+        let rekeyed = rekey_servers(&mut db);
         let seeded = apply_user_config(&mut db);
         let hwid_filled = ensure_device_hwid(&mut db.settings);
         let store = Self { db, path };
-        if seeded || hwid_filled {
+        if seeded || hwid_filled || rekeyed {
             let _ = store.save();
         }
         store
@@ -95,13 +97,16 @@ impl Store {
             }
             node.subscription_id = None;
             if let Some(existing) = self.db.servers.iter_mut().find(|server| {
-                server.subscription_id.is_none() && fingerprint(server) == fingerprint(&node)
+                server.subscription_id.is_none() && same_refresh_node(server, &node)
             }) {
                 existing.name = node.name;
                 existing.label = node.label;
                 existing.flag = node.flag;
                 existing.raw = node.raw;
                 existing.spec = node.spec;
+                existing.server = node.server;
+                existing.port = node.port;
+                existing.protocol = node.protocol;
                 updated += 1;
             } else {
                 if first_new.is_none() {
@@ -114,6 +119,7 @@ impl Store {
         if self.db.settings.selected_server_id.is_none() {
             self.db.settings.selected_server_id = first_new.or_else(|| self.db.servers.first().map(|s| s.id.clone()));
         }
+        rekey_servers(&mut self.db);
         self.save()?;
         Ok(ImportResult {
             added,
@@ -194,10 +200,13 @@ impl Store {
         self.db.servers.retain(|server| server.subscription_id.as_deref() != Some(sub_id.as_str()));
         let mut added = 0;
         let mut updated = 0;
+        let mut claimed: Vec<String> = Vec::new();
         for node in &mut nodes {
             node.subscription_id = Some(sub_id.clone());
-            if let Some(prev) = old.iter().find(|item| fingerprint(item) == fingerprint(node)) {
-                node.id = prev.id.clone();
+            if let Some(prev) = old.iter().find(|item| {
+                !claimed.iter().any(|id| id == &item.id) && same_refresh_node(item, node)
+            }) {
+                claimed.push(prev.id.clone());
                 node.ping_ms = prev.ping_ms;
                 updated += 1;
             } else {
@@ -205,6 +214,7 @@ impl Store {
             }
             self.db.servers.push(node.clone());
         }
+        rekey_servers(&mut self.db);
         reconcile_selected_server(&mut self.db, selected_before.as_ref(), &sub_id, &old);
         self.save()?;
         Ok(ImportResult {
@@ -669,10 +679,70 @@ pub fn data_dir() -> PathBuf {
         .join("FluxTun")
 }
 
-fn same_server_identity(left: &ServerNode, right: &ServerNode) -> bool {
-    left.server.trim().eq_ignore_ascii_case(right.server.trim())
+fn same_refresh_node(left: &ServerNode, right: &ServerNode) -> bool {
+    if left.is_divider || right.is_divider {
+        return left.is_divider && right.is_divider && left.name.trim() == right.name.trim();
+    }
+    left.name.trim() == right.name.trim()
+        && left.protocol == right.protocol
         && left.port == right.port
-        && left.name.trim() == right.name.trim()
+        && left.server.trim().eq_ignore_ascii_case(right.server.trim())
+}
+
+fn stable_server_id(sub_id: &str, index: usize, server: &ServerNode) -> String {
+    let name: String = server
+        .name
+        .trim()
+        .chars()
+        .map(|ch| if ch.is_whitespace() { '_' } else { ch })
+        .collect();
+    let name = if name.is_empty() { "server".to_string() } else { name };
+    format!("{sub_id}_{index}_{name}_{}:{}", server.server.trim(), server.port)
+}
+
+fn assign_unique_server_ids(servers: &mut [ServerNode]) {
+    let mut indexes: HashMap<String, usize> = HashMap::new();
+    let mut used = HashSet::new();
+    for server in servers.iter_mut() {
+        let bucket = server.subscription_id.clone().unwrap_or_else(|| "manual".to_string());
+        let index = {
+            let slot = indexes.entry(bucket.clone()).or_insert(0);
+            let current = *slot;
+            *slot += 1;
+            current
+        };
+        let mut id = stable_server_id(&bucket, index, server);
+        let mut suffix = 2usize;
+        while !used.insert(id.clone()) {
+            id = format!("{}_{suffix}", stable_server_id(&bucket, index, server));
+            suffix += 1;
+        }
+        server.id = id;
+    }
+}
+
+fn rekey_servers(db: &mut Database) -> bool {
+    let before: Vec<String> = db.servers.iter().map(|server| server.id.clone()).collect();
+    let selected_idx = db.settings.selected_server_id.as_ref().and_then(|id| {
+        db.servers.iter().position(|server| {
+            &server.id == id && !server.info && !server.is_divider
+        })
+    });
+    assign_unique_server_ids(&mut db.servers);
+    let mut changed = before.len() != db.servers.len()
+        || before.iter().zip(db.servers.iter()).any(|(old, server)| old != &server.id);
+    if let Some(idx) = selected_idx {
+        let id = db.servers.get(idx).map(|server| server.id.clone());
+        if db.settings.selected_server_id != id {
+            db.settings.selected_server_id = id;
+            changed = true;
+        }
+    }
+    changed
+}
+
+fn same_server_identity(left: &ServerNode, right: &ServerNode) -> bool {
+    same_refresh_node(left, right)
 }
 
 fn reconcile_selected_server(
@@ -825,4 +895,55 @@ fn parse_many(links: &[String], lang: &str) -> Result<(Vec<ServerNode>, usize), 
         return Err(first_error.unwrap_or_else(|| text(lang, "Ссылки не распознаны", "No links recognized")));
     }
     Ok((nodes, skipped))
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+    use crate::models::{ServerSpec, Settings};
+
+    fn node(id: &str, name: &str, host: &str) -> ServerNode {
+        ServerNode {
+            id: id.to_string(),
+            name: name.to_string(),
+            protocol: "vless".into(),
+            label: "VLESS".into(),
+            server: host.to_string(),
+            port: 443,
+            flag: String::new(),
+            subscription_id: Some("sub".into()),
+            raw: String::new(),
+            spec: ServerSpec::Vless {
+                uuid: "11111111-1111-1111-1111-111111111111".into(),
+                flow: None,
+                encryption: "none".into(),
+                tls: None,
+                transport: None,
+            },
+            ping_ms: None,
+            info: false,
+            is_divider: false,
+        }
+    }
+
+    #[test]
+    fn shared_host_nodes_get_distinct_ids() {
+        let mut db = Database {
+            version: 1,
+            settings: Settings::default(),
+            subscriptions: Vec::new(),
+            servers: vec![
+                node("same", "Автовыбор", "de.example.com"),
+                node("same", "Германия", "de.example.com"),
+            ],
+        };
+        db.settings.selected_server_id = Some("same".into());
+        rekey_servers(&mut db);
+        assert_ne!(db.servers[0].id, db.servers[1].id);
+        assert!(db.servers[0].id.contains("Автовыбор"));
+        assert!(db.servers[1].id.contains("Германия"));
+        assert!(db.servers[0].id.contains("de.example.com:443"));
+        assert_eq!(db.settings.selected_server_id.as_deref(), Some(db.servers[0].id.as_str()));
+        assert!(db.servers.iter().filter(|server| server.id == db.servers[0].id).count() == 1);
+    }
 }

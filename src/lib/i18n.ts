@@ -196,6 +196,10 @@ const ru = {
   allowInsecure: "Разрешить небезопасное подключение",
   invalidJson: "Некорректный JSON",
   invalidConfig: "Заполните необходимые поля",
+  importLinkHint:
+    "Можно вставить https://, vless:// или ссылку импорта из другого клиента: incy://, v2raytun://, streisand://, hiddify://, happ://add/…",
+  happCrypt:
+    "Ссылка защищена закрытым шифрованием приложения Happ (crypt3) и недоступна для сторонних клиентов. Скопируйте стандартную ссылку подписки (https://) или ключ (vless://) в личном кабинете провайдера.",
   updatesTitle: "Обновления",
   versionLabel: "Версия",
   checkUpdates: "Проверить обновления",
@@ -405,6 +409,10 @@ const en: Record<keyof typeof ru, string> = {
   allowInsecure: "Allow insecure connection",
   invalidJson: "Invalid JSON",
   invalidConfig: "Fill in the required fields",
+  importLinkHint:
+    "Paste https://, vless://, or an import link from another client: incy://, v2raytun://, streisand://, hiddify://, happ://add/…",
+  happCrypt:
+    "This link uses Happ's proprietary encryption (crypt3) and cannot be opened in third-party clients. Please copy a standard subscription URL (https://) or key (vless://) from your provider's dashboard.",
   updatesTitle: "Updates",
   versionLabel: "Version",
   checkUpdates: "Check for updates",

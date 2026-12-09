@@ -2646,12 +2646,20 @@ button {
   background: #FFFFFF;
   border-color: rgba(0,0,0,0.06);
 }
+.shell .grouped-list {
+  display: flex;
+  flex-direction: column;
+  width: 100%;
+}
 .shell .grouped-list .server-row.grouped {
   border: 0;
   border-radius: 0;
   background: transparent;
   box-shadow: none;
   margin: 0;
+  width: 100%;
+  align-self: stretch;
+  box-sizing: border-box;
 }
 .shell .grouped-list .server-row.grouped + .server-row.grouped,
 .shell .grouped-list .server-row.grouped + .grouped-divider,
@@ -2670,7 +2678,8 @@ button {
   background: rgba(0,0,0,0.03);
 }
 .shell .grouped-list .server-row.grouped.selected {
-  background: color-mix(in srgb, var(--accent) 10%, transparent);
+  width: 100%;
+  background: color-mix(in srgb, var(--accent) 16%, transparent);
   box-shadow: inset 3px 0 0 var(--accent);
 }
 .shell[data-theme="light"] .grouped-list .server-row.grouped.selected {

@@ -225,11 +225,21 @@ fn collect_line_links(line: &str, links: &mut Vec<String>) {
     if line.is_empty() {
         return;
     }
-    if is_share_link(line) {
-        links.push(line.to_string());
+    let resolved = match unwrap_external_subscription_link(line) {
+        Ok(next) => next,
+        Err(ExternalLinkError::HappCrypt) => return,
+    };
+    if resolved.lines().count() > 1 {
+        for inner in resolved.lines() {
+            collect_line_links(inner.trim(), links);
+        }
         return;
     }
-    let Some(text) = decode_line_text(line) else {
+    if is_share_link(&resolved) {
+        links.push(resolved);
+        return;
+    }
+    let Some(text) = decode_line_text(&resolved) else {
         return;
     };
     for inner in text.lines() {
@@ -814,6 +824,232 @@ fn looks_like_clash(text: &str) -> bool {
         let line = line.trim();
         line == "proxies:" || line.starts_with("proxies:")
     })
+}
+
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub enum ExternalLinkError {
+    HappCrypt,
+}
+
+pub fn unwrap_external_subscription_link(input: &str) -> Result<String, ExternalLinkError> {
+    unwrap_depth(input.trim().trim_start_matches('\u{feff}'), 0)
+}
+
+pub fn normalize_import_text(input: &str) -> Result<String, ExternalLinkError> {
+    let trimmed = input.trim().trim_start_matches('\u{feff}');
+    if trimmed.is_empty() {
+        return Ok(String::new());
+    }
+    let mut lines = Vec::new();
+    for line in trimmed.lines() {
+        let line = line.trim();
+        if line.is_empty() {
+            continue;
+        }
+        lines.push(unwrap_external_subscription_link(line)?);
+    }
+    Ok(lines.join("\n"))
+}
+
+fn unwrap_depth(input: &str, depth: u8) -> Result<String, ExternalLinkError> {
+    if depth > 8 {
+        return Ok(input.to_string());
+    }
+    let Some(next) = extract_external(input)? else {
+        return Ok(input.to_string());
+    };
+    if next.trim() == input {
+        return Ok(next);
+    }
+    unwrap_depth(next.trim(), depth + 1)
+}
+
+fn extract_external(input: &str) -> Result<Option<String>, ExternalLinkError> {
+    let Some((scheme, rest)) = split_external_scheme(input) else {
+        return Ok(None);
+    };
+    match scheme.as_str() {
+        "happ" => extract_happ(rest),
+        "sub" => Ok(materialize(rest)),
+        "incy" | "v2raytun" | "streisand" | "hiddify" | "clash" | "clashmeta" | "shadowrocket" | "nekobox" => {
+            Ok(extract_wrapped(&scheme, rest))
+        }
+        _ => Ok(None),
+    }
+}
+
+fn split_external_scheme(input: &str) -> Option<(String, &str)> {
+    let (scheme, rest) = input.split_once("://")?;
+    if scheme.is_empty() || scheme.chars().any(|ch| ch.is_whitespace() || ch == '/') {
+        return None;
+    }
+    let scheme = scheme.to_ascii_lowercase();
+    const SCHEMES: &[&str] = &[
+        "incy",
+        "v2raytun",
+        "streisand",
+        "hiddify",
+        "clash",
+        "clashmeta",
+        "happ",
+        "sub",
+        "shadowrocket",
+        "nekobox",
+    ];
+    if SCHEMES.contains(&scheme.as_str()) {
+        Some((scheme, rest))
+    } else {
+        None
+    }
+}
+
+fn extract_happ(rest: &str) -> Result<Option<String>, ExternalLinkError> {
+    if let Some(url) = query_param(rest, "url") {
+        if let Some(found) = materialize(&url) {
+            return Ok(Some(found));
+        }
+    }
+    if let Some(payload) = happ_crypt_payload(rest) {
+        if let Some(found) = materialize(payload) {
+            return Ok(Some(found));
+        }
+        return Err(ExternalLinkError::HappCrypt);
+    }
+    if let Some(payload) = action_payload(rest, &["add", "import"]) {
+        if let Some(found) = materialize(payload) {
+            return Ok(Some(found));
+        }
+    }
+    Ok(None)
+}
+
+fn happ_crypt_payload(rest: &str) -> Option<&str> {
+    let rest = rest.trim_start_matches('/');
+    let lower = rest.to_ascii_lowercase();
+    for name in ["crypt4", "crypt3", "crypt2", "crypt"] {
+        if !lower.starts_with(name) {
+            continue;
+        }
+        let after = &lower[name.len()..];
+        if after.is_empty() || after.starts_with('/') {
+            return Some(rest[name.len()..].trim_start_matches('/'));
+        }
+    }
+    None
+}
+
+fn extract_wrapped(scheme: &str, rest: &str) -> Option<String> {
+    if let Some(url) = query_param(rest, "url") {
+        return materialize(&url).or(Some(url));
+    }
+    let actions: &[&str] = match scheme {
+        "incy" => &["import", "add", "sub"],
+        "v2raytun" | "streisand" => &["import"],
+        "hiddify" => &["import", "install-config"],
+        "clash" | "clashmeta" => &["install-config"],
+        "shadowrocket" => &["add"],
+        "nekobox" => &["import", "add", "install"],
+        _ => &[],
+    };
+    let payload = action_payload(rest, actions).unwrap_or(rest);
+    if let Some(url) = query_param(payload, "url") {
+        return materialize(&url).or(Some(url));
+    }
+    materialize(payload)
+}
+
+fn action_payload<'a>(rest: &'a str, actions: &[&str]) -> Option<&'a str> {
+    let rest = rest.trim_start_matches('/');
+    for action in actions {
+        if rest.len() >= action.len() && rest[..action.len()].eq_ignore_ascii_case(action) {
+            let after = &rest[action.len()..];
+            if after.is_empty() {
+                return Some("");
+            }
+            if let Some(stripped) = after.strip_prefix('/') {
+                return Some(stripped);
+            }
+            if after.starts_with('?') {
+                return Some(after);
+            }
+        }
+    }
+    Some(rest)
+}
+
+fn materialize(payload: &str) -> Option<String> {
+    let decoded = percent_decode_repeat(payload.trim());
+    if let Some(found) = useful_slice(&decoded) {
+        return Some(found);
+    }
+    if let Some(url) = query_param(&decoded, "url").or_else(|| query_param(payload, "url")) {
+        return materialize(&url).or(Some(url));
+    }
+    let bytes = b64_decode(&decoded).ok().or_else(|| b64_decode(payload.trim()).ok())?;
+    let text = String::from_utf8(bytes).ok()?;
+    let text = percent_decode_repeat(text.trim());
+    useful_slice(&text)
+}
+
+fn useful_slice(text: &str) -> Option<String> {
+    let text = text.trim();
+    if text.is_empty() {
+        return None;
+    }
+    let lower = text.to_ascii_lowercase();
+    const MARKS: &[&str] = &[
+        "hysteria2://",
+        "shadowrocket://",
+        "clashmeta://",
+        "v2raytun://",
+        "streisand://",
+        "nekobox://",
+        "hiddify://",
+        "https://",
+        "vmess://",
+        "trojan://",
+        "vless://",
+        "http://",
+        "incy://",
+        "happ://",
+        "hy2://",
+        "sub://",
+        "ss://",
+    ];
+    if MARKS.iter().any(|mark| lower.starts_with(mark)) {
+        return Some(text.to_string());
+    }
+    let mut at: Option<usize> = None;
+    for mark in MARKS {
+        if let Some(index) = lower.find(mark) {
+            at = Some(at.map_or(index, |best| best.min(index)));
+        }
+    }
+    at.map(|index| text[index..].trim().to_string())
+}
+
+fn query_param(input: &str, name: &str) -> Option<String> {
+    let (_, query) = input.split_once('?')?;
+    let query = query.split('#').next().unwrap_or(query);
+    form_urlencoded::parse(query.as_bytes())
+        .find(|(key, _)| key.eq_ignore_ascii_case(name))
+        .map(|(_, value)| value.trim().to_string())
+        .filter(|value| !value.is_empty())
+}
+
+fn percent_decode_repeat(value: &str) -> String {
+    let mut current = value.trim().to_string();
+    for _ in 0..3 {
+        if !current.contains('%') {
+            break;
+        }
+        let next = percent_decode(&current);
+        if next == current {
+            break;
+        }
+        current = next;
+    }
+    current
 }
 
 fn parse_hysteria2(raw: &str, rest: &str) -> Result<ServerNode, String> {
@@ -1845,5 +2081,110 @@ vless://66666666-6666-6666-6666-666666666666@fr.example.com:443?encryption=none&
         assert_eq!(auto.server, "127.0.0.1");
         assert!(nodes.iter().any(|node| node.info && node.name.contains("Ваш ID")));
         assert!(nodes.iter().any(|node| !node.info && node.server == "de.example.com"));
+    }
+
+    #[test]
+    fn unwraps_external_client_links() {
+        let url = "https://example.com/sub";
+        let encoded_url = STANDARD.encode(url);
+        let vless = "vless://11111111-1111-1111-1111-111111111111@example.com:443";
+        let encoded_vless = STANDARD.encode(vless);
+
+        assert_eq!(unwrap_external_subscription_link(url).unwrap(), url);
+        assert_eq!(unwrap_external_subscription_link(vless).unwrap(), vless);
+        assert_eq!(
+            unwrap_external_subscription_link("incy://import/https://example.com/sub").unwrap(),
+            url
+        );
+        assert_eq!(
+            unwrap_external_subscription_link("incy://add/https%3A%2F%2Fexample.com%2Fsub").unwrap(),
+            url
+        );
+        assert_eq!(
+            unwrap_external_subscription_link(&format!("incy://sub/{encoded_url}")).unwrap(),
+            url
+        );
+        assert_eq!(
+            unwrap_external_subscription_link("incy://import?url=https%3A%2F%2Fexample.com%2Fsub").unwrap(),
+            url
+        );
+        assert_eq!(
+            unwrap_external_subscription_link(&format!("v2raytun://import/{vless}")).unwrap(),
+            vless
+        );
+        assert_eq!(
+            unwrap_external_subscription_link("streisand://import/https://example.com/sub").unwrap(),
+            url
+        );
+        assert_eq!(
+            unwrap_external_subscription_link("hiddify://import/https://example.com/sub").unwrap(),
+            url
+        );
+        assert_eq!(
+            unwrap_external_subscription_link("hiddify://install-config?url=https%3A%2F%2Fexample.com%2Fsub").unwrap(),
+            url
+        );
+        assert_eq!(
+            unwrap_external_subscription_link("clash://install-config?url=https%3A%2F%2Fexample.com%2Fsub").unwrap(),
+            url
+        );
+        assert_eq!(
+            unwrap_external_subscription_link("clashmeta://install-config?url=https://example.com/sub").unwrap(),
+            url
+        );
+        assert_eq!(
+            unwrap_external_subscription_link("happ://add/https://example.com/sub").unwrap(),
+            url
+        );
+        assert_eq!(
+            unwrap_external_subscription_link(&format!("happ://import/{encoded_vless}")).unwrap(),
+            vless
+        );
+        assert_eq!(
+            unwrap_external_subscription_link(&format!("sub://{encoded_url}")).unwrap(),
+            url
+        );
+        assert_eq!(
+            unwrap_external_subscription_link(&format!("shadowrocket://add/sub://{encoded_url}")).unwrap(),
+            url
+        );
+        assert_eq!(
+            unwrap_external_subscription_link("nekobox://import?url=https%3A%2F%2Fexample.com%2Fsub").unwrap(),
+            url
+        );
+        assert_eq!(
+            unwrap_external_subscription_link("incy://import/happ://add/https://example.com/sub").unwrap(),
+            url
+        );
+        assert_eq!(
+            unwrap_external_subscription_link(&format!("happ://crypt/{encoded_url}")).unwrap(),
+            url
+        );
+        assert_eq!(
+            unwrap_external_subscription_link("happ://crypt2/https%3A%2F%2Fexample.com%2Fsub").unwrap(),
+            url
+        );
+        assert_eq!(
+            unwrap_external_subscription_link(&format!("happ://crypt3/{encoded_vless}")).unwrap(),
+            vless
+        );
+        assert_eq!(
+            unwrap_external_subscription_link(&format!("happ://crypt4/{encoded_url}")).unwrap(),
+            url
+        );
+
+        let locked = STANDARD.encode([0xff_u8, 0xfe, 0x80, 0x81]);
+        assert_eq!(
+            unwrap_external_subscription_link(&format!("happ://crypt3/{locked}")).unwrap_err(),
+            ExternalLinkError::HappCrypt
+        );
+        assert_eq!(
+            unwrap_external_subscription_link("happ://crypt4/bm90LWEtdXJs").unwrap_err(),
+            ExternalLinkError::HappCrypt
+        );
+        assert_eq!(
+            extract_links(&format!("v2raytun://import/{vless}")),
+            vec![vless.to_string()]
+        );
     }
 }

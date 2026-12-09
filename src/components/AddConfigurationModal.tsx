@@ -1,6 +1,7 @@
 import { useCallback, useEffect, useRef, useState, type ReactNode } from "react";
 import { AnimatePresence, motion } from "framer-motion";
 
+import { containsShareLink, isPlainSubscriptionUrl, unwrapExternalSubscriptionLink } from "../lib/deeplink";
 import { t, type Key } from "../lib/i18n";
 import { decodeQrFile } from "../lib/qr";
 import { useApp } from "../store/useApp";
@@ -18,13 +19,7 @@ const tabs: Array<{ id: ConfigKind; label: Key }> = [
 function detectQrKind(text: string): ImportConfigurationPayload["kind"] {
   const trimmed = text.trim();
   if (trimmed.startsWith("{") || trimmed.startsWith("[")) return "json";
-  const lower = trimmed.toLowerCase();
-  const singleLine = !lower.includes("\n");
-  const shareLink = ["vless://", "vmess://", "trojan://", "ss://", "hy2://", "hysteria2://"]
-    .some((scheme) => lower.includes(scheme));
-  if (singleLine && !shareLink && (lower.startsWith("http://") || lower.startsWith("https://"))) {
-    return "subscription";
-  }
+  if (isPlainSubscriptionUrl(trimmed)) return "subscription";
   return "key";
 }
 
@@ -43,6 +38,7 @@ export function AddConfigurationModal() {
   const [allowInsecure, setAllowInsecure] = useState(false);
   const [busy, setBusy] = useState(false);
   const [error, setError] = useState("");
+  const [softError, setSoftError] = useState(false);
   const fileRef = useRef<HTMLInputElement>(null);
 
   useEffect(() => {
@@ -57,18 +53,27 @@ export function AddConfigurationModal() {
     setAllowInsecure(false);
     setBusy(false);
     setError("");
+    setSoftError(false);
   }, [open]);
 
   const takeQrText = useCallback(async (decoded: string | null) => {
     const text = decoded?.trim();
     if (!text) {
+      setSoftError(false);
       setError(t(lang, "qrMiss"));
       return;
     }
+    const unwrapped = unwrapExternalSubscriptionLink(text);
+    if (!unwrapped.ok) {
+      setSoftError(true);
+      setError(t(lang, "happCrypt"));
+      return;
+    }
     setBusy(true);
+    setSoftError(false);
     setError("");
     try {
-      await importConfiguration({ kind: detectQrKind(text), text, allowInsecure });
+      await importConfiguration({ kind: detectQrKind(unwrapped.text), text: unwrapped.text, allowInsecure });
     } finally {
       setBusy(false);
     }
@@ -95,8 +100,14 @@ export function AddConfigurationModal() {
     return () => window.removeEventListener("paste", onPaste);
   }, [kind, open, takeQrFile]);
 
+  function showError(message: string, soft = false) {
+    setSoftError(soft);
+    setError(message);
+  }
+
   async function submit() {
     if (busy) return;
+    setSoftError(false);
     setError("");
     if (kind === "qr") {
       fileRef.current?.click();
@@ -104,17 +115,29 @@ export function AddConfigurationModal() {
     }
     let text = "";
     let name = "";
-    if (kind === "subscription") {
-      text = subscriptionUrl.trim();
-      name = subscriptionName.trim();
-      if (!/^https?:\/\//i.test(text)) {
-        setError(t(lang, "invalidConfig"));
+    let submitKind: ConfigKind = kind;
+    if (kind === "subscription" || kind === "key") {
+      text = (kind === "subscription" ? subscriptionUrl : keyText).trim();
+      name = (kind === "subscription" ? subscriptionName : keyName).trim();
+      const unwrapped = unwrapExternalSubscriptionLink(text);
+      if (!unwrapped.ok) {
+        showError(t(lang, "happCrypt"), true);
         return;
       }
-    } else if (kind === "key") {
-      text = keyText.trim();
-      name = keyName.trim();
-      if (!name) {
+      text = unwrapped.text.trim();
+      if (!text) {
+        showError(t(lang, "invalidConfig"));
+        return;
+      }
+      if (isPlainSubscriptionUrl(text)) {
+        submitKind = "subscription";
+      } else if (kind === "subscription" && !containsShareLink(text)) {
+        showError(t(lang, "invalidConfig"));
+        return;
+      } else {
+        submitKind = "key";
+      }
+      if (submitKind === "key" && !name) {
         const firstLine = text.split(/\r?\n/).map((line) => line.trim()).find(Boolean) ?? "";
         const hash = firstLine.indexOf("#");
         if (hash >= 0) {
@@ -124,10 +147,6 @@ export function AddConfigurationModal() {
             name = firstLine.slice(hash + 1).trim();
           }
         }
-      }
-      if (!text) {
-        setError(t(lang, "invalidConfig"));
-        return;
       }
     } else {
       name = jsonName.trim();
@@ -145,7 +164,7 @@ export function AddConfigurationModal() {
     }
     setBusy(true);
     try {
-      await importConfiguration({ kind, text, name, allowInsecure });
+      await importConfiguration({ kind: submitKind, text, name, allowInsecure });
     } finally {
       setBusy(false);
     }
@@ -153,6 +172,7 @@ export function AddConfigurationModal() {
 
   async function loadJsonFile(file: File | undefined) {
     if (!file) return;
+    setSoftError(false);
     setError("");
     try {
       const text = await file.text();
@@ -196,6 +216,7 @@ export function AddConfigurationModal() {
                   onClick={() => {
                     setKind(tab.id);
                     setError("");
+                    setSoftError(false);
                   }}
                 >
                   {t(lang, tab.label)}
@@ -219,9 +240,12 @@ export function AddConfigurationModal() {
                       <input
                         className="search w-full"
                         value={subscriptionUrl}
-                        placeholder="https://"
+                        placeholder="https://, incy://, v2raytun://, happ://add/…"
                         onChange={(event) => setSubscriptionUrl(event.target.value)}
                       />
+                      <p className="mt-1.5 text-xs leading-snug" style={{ color: "var(--muted)" }}>
+                        {t(lang, "importLinkHint")}
+                      </p>
                     </Field>
                   </>
                 ) : null}
@@ -241,9 +265,12 @@ export function AddConfigurationModal() {
                         rows={5}
                         style={{ minHeight: 112 }}
                         value={keyText}
-                        placeholder="vless://"
+                        placeholder="vless://, incy://import/, v2raytun://import/…"
                         onChange={(event) => setKeyText(event.target.value)}
                       />
+                      <p className="mt-1.5 text-xs leading-snug" style={{ color: "var(--muted)" }}>
+                        {t(lang, "importLinkHint")}
+                      </p>
                     </Field>
                   </>
                 ) : null}
@@ -300,9 +327,21 @@ export function AddConfigurationModal() {
               </button>
 
               {error ? (
-                <p className="text-xs" style={{ color: "var(--danger)" }}>
-                  {error}
-                </p>
+                softError ? (
+                  <div
+                    className="rounded-2xl px-3.5 py-3 text-[13px] leading-snug"
+                    style={{
+                      background: "color-mix(in srgb, var(--text) 6%, transparent)",
+                      color: "var(--text)",
+                    }}
+                  >
+                    {error}
+                  </div>
+                ) : (
+                  <p className="text-xs" style={{ color: "var(--danger)" }}>
+                    {error}
+                  </p>
+                )
               ) : null}
             </div>
 
