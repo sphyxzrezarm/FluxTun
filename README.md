@@ -2,9 +2,9 @@
 
 # FluxTun
 
-![Version](https://img.shields.io/badge/version-1.0.0-8b7cff)
+![Version](https://shields.io/github/v/release/sphyxzrezarm/FluxTun?label=version&color=7c6af7)
 ![Platform](https://img.shields.io/badge/platform-Windows-1a1f2e)
-[![Support](https://img.shields.io/badge/Support-☕-f59e0b)](https://boosty.to)
+[![Support](https://img.shields.io/badge/Support-☕-f59e0b)](https://boosty.to/sphyx)
 
 FluxTun is a Windows desktop client for [sing-box](https://sing-box.sagernet.org/) and [Xray](https://github.com/XTLS/Xray-core). It supports system proxy and TUN, subscription imports, routing rules, and latency checks.
 
