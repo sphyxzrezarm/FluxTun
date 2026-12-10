@@ -2,40 +2,58 @@ import { AnimatePresence, motion } from "framer-motion";
 import { useEffect, useState } from "react";
 import { onEvent, invoke } from "../lib/api";
 import { useApp } from "../store/useApp";
-import { t } from "../lib/i18n";
 
 interface Detect {
   id: string;
   domain: string;
 }
 
-/// Liquid Glass bottom toast for `autopilot-detect` / `autopilot-healed`.
-///
-/// `autopilot-detect` shows a two-button glass pill and asks the user whether
-/// to route the domain through the proxy. `autopilot-healed` shows a short
-/// confirmation that fades after a few seconds.
+const copy = {
+  ru: {
+    detect: (domain: string) => `Похоже, ТСПУ блокирует ${domain}`,
+    route: "Пустить через VPN",
+    dismiss: "Закрыть",
+    healed: (domain: string) => `Автопилот: ${domain} переведён через VPN`,
+  },
+  en: {
+    detect: (domain: string) => `DPI blocking may be affecting ${domain}`,
+    route: "Route via VPN",
+    dismiss: "Dismiss",
+    healed: (domain: string) => `Autopilot: ${domain} is now routed via VPN`,
+  },
+};
+
 export function AutopilotToast() {
   const lang = useApp((store) => store.state.settings.language);
+  const text = copy[lang];
   const [queue, setQueue] = useState<Detect[]>([]);
   const [healed, setHealed] = useState<{ id: string; domain: string } | null>(null);
   const current = queue[0];
 
   useEffect(() => {
-    const offDetect = onEvent<{ domain: string }>("autopilot-detect", (payload) => {
-      if (!payload?.domain) return;
+    let active = true;
+    const unlisten: Array<() => void> = [];
+    void onEvent<{ domain: string }>("autopilot-detect", (payload) => {
+      if (!active || !payload?.domain) return;
       setQueue((prev) =>
         prev.some((item) => item.domain === payload.domain)
           ? prev
           : [...prev, { id: `${Date.now()}-${payload.domain}`, domain: payload.domain }],
       );
+    }).then((off) => {
+      if (active) unlisten.push(off);
+      else off();
     });
-    const offHealed = onEvent<{ domain: string; auto?: boolean }>("autopilot-healed", (payload) => {
-      if (!payload?.domain) return;
+    void onEvent<{ domain: string; auto?: boolean }>("autopilot-healed", (payload) => {
+      if (!active || !payload?.domain) return;
       setHealed({ id: `${Date.now()}-${payload.domain}`, domain: payload.domain });
+    }).then((off) => {
+      if (active) unlisten.push(off);
+      else off();
     });
     return () => {
-      offDetect?.();
-      offHealed?.();
+      active = false;
+      unlisten.forEach((off) => off());
     };
   }, []);
 
@@ -48,10 +66,9 @@ export function AutopilotToast() {
   async function accept(domain: string) {
     try {
       await invoke("autopilot_accept_domain", { domain });
-    } catch {
-      /* the backend already logs and the toast just dismisses */
+    } finally {
+      setQueue((prev) => prev.filter((item) => item.domain !== domain));
     }
-    setQueue((prev) => prev.filter((item) => item.domain !== domain));
   }
 
   function dismiss(domain: string) {
@@ -72,24 +89,22 @@ export function AutopilotToast() {
           >
             <div className="autopilot-toast-body">
               <span className="autopilot-toast-dot" aria-hidden />
-              <span className="autopilot-toast-text">
-                {t(lang, "autopilotToastTitle").replace("{domain}", current.domain)}
-              </span>
+              <span className="autopilot-toast-text">{text.detect(current.domain)}</span>
             </div>
             <div className="autopilot-toast-actions">
               <button
                 type="button"
                 className="glass-prominent autopilot-toast-accept"
-                onClick={() => accept(current.domain)}
+                onClick={() => void accept(current.domain)}
               >
-                {t(lang, "autopilotRouteViaVpn")}
+                {text.route}
               </button>
               <button
                 type="button"
                 className="glass-pill autopilot-toast-dismiss"
                 onClick={() => dismiss(current.domain)}
               >
-                {t(lang, "autopilotDismiss")}
+                {text.dismiss}
               </button>
             </div>
           </motion.div>
@@ -104,9 +119,7 @@ export function AutopilotToast() {
             transition={{ duration: 0.2 }}
           >
             <span className="autopilot-toast-dot autopilot-toast-dot-ok" aria-hidden />
-            <span className="autopilot-toast-text">
-              {t(lang, "autopilotHealed").replace("{domain}", healed.domain)}
-            </span>
+            <span className="autopilot-toast-text">{text.healed(healed.domain)}</span>
           </motion.div>
         )}
       </AnimatePresence>
