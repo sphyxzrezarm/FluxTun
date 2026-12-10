@@ -21,19 +21,39 @@ pub fn autopilot_set(
 }
 
 #[tauri::command]
-pub fn autopilot_accept_domain(state: State<'_, Autopilot>, domain: String) -> AutopilotSettings {
-    state.accept_domain(&domain);
-    state.settings()
+pub async fn autopilot_accept_domain(
+    app: AppHandle,
+    state: State<'_, Autopilot>,
+    domain: String,
+) -> Result<AutopilotSettings, String> {
+    if state.accept_domain(&domain) {
+        crate::commands::reload_running_core(app).await?;
+    }
+    Ok(state.settings())
 }
 
 #[tauri::command]
-pub fn autopilot_forget_domain(state: State<'_, Autopilot>, domain: String) -> AutopilotSettings {
-    state.forget_domain(&domain)
+pub async fn autopilot_forget_domain(
+    app: AppHandle,
+    state: State<'_, Autopilot>,
+    domain: String,
+) -> Result<AutopilotSettings, String> {
+    let before = state.learned_domains();
+    let settings = state.forget_domain(&domain);
+    if before.len() != settings.learned_proxy_domains.len() {
+        crate::commands::reload_running_core(app).await?;
+    }
+    Ok(settings)
 }
 
 #[tauri::command]
-pub fn autopilot_clear_learned(state: State<'_, Autopilot>) -> AutopilotSettings {
-    state.clear_learned()
+pub async fn autopilot_clear_learned(app: AppHandle, state: State<'_, Autopilot>) -> Result<AutopilotSettings, String> {
+    let had_domains = !state.learned_domains().is_empty();
+    let settings = state.clear_learned();
+    if had_domains {
+        crate::commands::reload_running_core(app).await?;
+    }
+    Ok(settings)
 }
 
 /// Feed one core log line to the autopilot and emit the matching frontend
@@ -61,6 +81,7 @@ pub fn proxy_rule(domains: &[String]) -> Option<Value> {
     }
     Some(json!({
         "domain_suffix": domains,
+        "action": "route",
         "outbound": "proxy"
     }))
 }

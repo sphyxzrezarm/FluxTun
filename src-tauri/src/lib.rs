@@ -1,4 +1,6 @@
 mod apps;
+mod autopilot;
+mod autopilot_commands;
 mod commands;
 mod config_gen;
 mod conflicts;
@@ -30,6 +32,7 @@ pub fn run() {
                 core: core::Core::new(),
             }),
         })
+        .manage(autopilot::Autopilot::load(store::data_dir().join("autopilot.json")))
         .on_page_load(|webview, _payload| {
             if webview.label() != "overlay" {
                 return;

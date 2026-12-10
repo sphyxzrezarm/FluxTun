@@ -64,10 +64,15 @@ const demo: UiState = {
     coreFound: true,
     activeCoreEngine: "",
   },
-  appVersion: "1.1.2",
+  appVersion: "1.1.3",
 };
 
 let mock = structuredClone(demo);
+let autopilotPreview = {
+  smartAutopilot: true,
+  autopilotAutoAdd: false,
+  learnedProxyDomains: [] as string[],
+};
 let logs = [
   "sing-box 1.14.4",
   "INFO mixed inbound started at 127.0.0.1:10808",
@@ -243,6 +248,31 @@ async function mockInvoke<T>(command: string, args?: Record<string, unknown>): P
       throw new Error("preview");
     case "relaunch_admin":
       throw new Error("preview");
+    case "autopilot_get":
+      return structuredClone(autopilotPreview) as T;
+    case "autopilot_set":
+      autopilotPreview = {
+        ...autopilotPreview,
+        smartAutopilot: Boolean(args?.smartAutopilot),
+        autopilotAutoAdd: Boolean(args?.autopilotAutoAdd),
+      };
+      return structuredClone(autopilotPreview) as T;
+    case "autopilot_accept_domain": {
+      const domain = String(args?.domain ?? "").trim().toLowerCase();
+      if (domain && !autopilotPreview.learnedProxyDomains.some((item) => item === domain)) {
+        autopilotPreview.learnedProxyDomains = [...autopilotPreview.learnedProxyDomains, domain];
+      }
+      emit("autopilot-healed", { domain, auto: false });
+      return structuredClone(autopilotPreview) as T;
+    }
+    case "autopilot_forget_domain":
+      autopilotPreview.learnedProxyDomains = autopilotPreview.learnedProxyDomains.filter(
+        (item) => item !== String(args?.domain ?? "").trim().toLowerCase(),
+      );
+      return structuredClone(autopilotPreview) as T;
+    case "autopilot_clear_learned":
+      autopilotPreview.learnedProxyDomains = [];
+      return structuredClone(autopilotPreview) as T;
     default:
       throw new Error(`unknown command ${command}`);
   }

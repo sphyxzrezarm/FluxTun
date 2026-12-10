@@ -1,6 +1,7 @@
 import { AnimatePresence, motion } from "framer-motion";
 import { useEffect, useState } from "react";
 import { onEvent, invoke } from "../lib/api";
+import { t } from "../lib/i18n";
 import { useApp } from "../store/useApp";
 
 interface Detect {
@@ -8,24 +9,12 @@ interface Detect {
   domain: string;
 }
 
-const copy = {
-  ru: {
-    detect: (domain: string) => `Похоже, ТСПУ блокирует ${domain}`,
-    route: "Пустить через VPN",
-    dismiss: "Закрыть",
-    healed: (domain: string) => `Автопилот: ${domain} переведён через VPN`,
-  },
-  en: {
-    detect: (domain: string) => `DPI blocking may be affecting ${domain}`,
-    route: "Route via VPN",
-    dismiss: "Dismiss",
-    healed: (domain: string) => `Autopilot: ${domain} is now routed via VPN`,
-  },
-};
+function withDomain(template: string, domain: string) {
+  return template.replace("{domain}", domain);
+}
 
 export function AutopilotToast() {
   const lang = useApp((store) => store.state.settings.language);
-  const text = copy[lang];
   const [queue, setQueue] = useState<Detect[]>([]);
   const [healed, setHealed] = useState<{ id: string; domain: string } | null>(null);
   const current = queue[0];
@@ -89,7 +78,7 @@ export function AutopilotToast() {
           >
             <div className="autopilot-toast-body">
               <span className="autopilot-toast-dot" aria-hidden />
-              <span className="autopilot-toast-text">{text.detect(current.domain)}</span>
+              <span className="autopilot-toast-text">{withDomain(t(lang, "autopilotDetect"), current.domain)}</span>
             </div>
             <div className="autopilot-toast-actions">
               <button
@@ -97,14 +86,14 @@ export function AutopilotToast() {
                 className="glass-prominent autopilot-toast-accept"
                 onClick={() => void accept(current.domain)}
               >
-                {text.route}
+                {t(lang, "autopilotRoute")}
               </button>
               <button
                 type="button"
                 className="glass-pill autopilot-toast-dismiss"
                 onClick={() => dismiss(current.domain)}
               >
-                {text.dismiss}
+                {t(lang, "autopilotDismiss")}
               </button>
             </div>
           </motion.div>
@@ -119,7 +108,7 @@ export function AutopilotToast() {
             transition={{ duration: 0.2 }}
           >
             <span className="autopilot-toast-dot autopilot-toast-dot-ok" aria-hidden />
-            <span className="autopilot-toast-text">{text.healed(healed.domain)}</span>
+            <span className="autopilot-toast-text">{withDomain(t(lang, "autopilotHealed"), healed.domain)}</span>
           </motion.div>
         )}
       </AnimatePresence>

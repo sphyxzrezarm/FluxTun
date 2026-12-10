@@ -10,7 +10,7 @@ use crate::models::{mixed_port, ServerNode, ServerSpec, Settings, TlsSpec, Trans
 /// not need a GeoIP database. Legacy DNS `address` servers were removed in
 /// 1.14, so resolvers are typed (`https` / `udp`) and user DNS is detoured
 /// through the proxy.
-pub fn build_config(server: &ServerNode, settings: &Settings) -> Result<Value, String> {
+pub fn build_config(server: &ServerNode, settings: &Settings, learned: &[String]) -> Result<Value, String> {
     if crate::parser::uses_unsupported_transport(&server.spec) {
         return Err("Ядро sing-box не поддерживает транспорт xhttp".into());
     }
@@ -33,7 +33,7 @@ pub fn build_config(server: &ServerNode, settings: &Settings) -> Result<Value, S
             { "type": "direct", "tag": "direct" }
         ],
         "route": {
-            "rules": route_rules(&split, server),
+            "rules": route_rules(&split, server, learned),
             "final": "proxy",
             "auto_detect_interface": true,
             "default_domain_resolver": "remote"
@@ -113,7 +113,7 @@ fn push_unique(list: &mut Vec<String>, value: &str) {
     }
 }
 
-fn route_rules(split: &Split, server: &ServerNode) -> Vec<Value> {
+fn route_rules(split: &Split, server: &ServerNode, learned: &[String]) -> Vec<Value> {
     let mut rules = vec![
         json!({ "action": "sniff" }),
         json!({ "protocol": "dns", "action": "hijack-dns" }),
@@ -134,6 +134,9 @@ fn route_rules(split: &Split, server: &ServerNode) -> Vec<Value> {
     rules.push(json!({ "ip_is_private": true, "action": "route", "outbound": "direct" }));
     if !split.proxy_processes.is_empty() {
         rules.push(json!({ "process_name": split.proxy_processes, "action": "route", "outbound": "proxy" }));
+    }
+    if let Some(rule) = crate::autopilot_commands::proxy_rule(learned) {
+        rules.push(rule);
     }
     if !split.domains.is_empty() {
         rules.push(json!({ "domain_suffix": split.domains, "action": "route", "outbound": "direct" }));
@@ -508,6 +511,10 @@ mod tests {
     use crate::models::ServerSpec;
     use crate::parser::parse_share_link;
 
+    fn sample_config(server: &ServerNode, settings: &Settings) -> Result<Value, String> {
+        build_config(server, settings, &[])
+    }
+
     fn reality() -> ServerNode {
         parse_share_link("vless://b1a2c3d4-e5f6-7890-abcd-ef1234567890@de.example:443?encryption=none&flow=xtls-rprx-vision&security=reality&sni=www.microsoft.com&fp=chrome&pbk=PUBLIC_KEY&sid=abcd&type=tcp#DE").unwrap()
     }
@@ -524,7 +531,7 @@ mod tests {
     #[test]
     fn websocket_stays_ws_and_xhttp_is_rejected() {
         let node = parse_share_link("vless://11111111-1111-1111-1111-111111111111@nl.example.com:443?encryption=none&security=tls&type=ws&path=%2Fvm&host=nl.example.com&sni=nl.example.com#NL").unwrap();
-        let cfg = build_config(&node, &prefs("system", false, "")).unwrap();
+        let cfg = sample_config(&node, &prefs("system", false, "")).unwrap();
         let transport = &cfg["outbounds"][0]["transport"];
         assert_eq!(transport["type"], "ws");
         assert_eq!(transport["path"], "/vm");
@@ -533,20 +540,20 @@ mod tests {
         assert!(!cfg.to_string().contains("httpupgrade"));
 
         let tcp = parse_share_link("vless://11111111-1111-1111-1111-111111111111@203.0.113.10:443?encryption=none&security=none&type=tcp#TCP").unwrap();
-        let tcp_cfg = build_config(&tcp, &prefs("system", false, "")).unwrap();
+        let tcp_cfg = sample_config(&tcp, &prefs("system", false, "")).unwrap();
         assert!(tcp_cfg["outbounds"][0].get("transport").is_none());
 
         let xhttp = parse_share_link("vless://11111111-1111-1111-1111-111111111111@203.0.113.33:443?encryption=none&security=tls&sni=d.example&type=xhttp&path=/&host=d.example#Four").unwrap();
         assert!(!xhttp.info);
         assert_eq!(xhttp.label, "VLESS XHTTP");
-        let error = build_config(&xhttp, &prefs("system", false, "")).unwrap_err();
+        let error = sample_config(&xhttp, &prefs("system", false, "")).unwrap_err();
         assert!(error.contains("xhttp"));
         assert!(!error.contains("httpupgrade"));
     }
 
     #[test]
     fn system_mode_has_mixed_and_clash_api() {
-        let cfg = build_config(&reality(), &prefs("system", true, "")).unwrap();
+        let cfg = sample_config(&reality(), &prefs("system", true, "")).unwrap();
         let text = cfg.to_string();
         assert!(text.contains("\"listen_port\":10808"));
         assert!(text.contains("127.0.0.1:9090"));
@@ -566,7 +573,7 @@ mod tests {
 
     #[test]
     fn tun_mode_uses_address_and_system_stack() {
-        let cfg = build_config(&reality(), &prefs("tun", true, "")).unwrap();
+        let cfg = sample_config(&reality(), &prefs("tun", true, "")).unwrap();
         let tun = cfg["inbounds"]
             .as_array()
             .unwrap()
@@ -590,7 +597,7 @@ mod tests {
 
     #[test]
     fn bypass_sends_ru_sites_and_custom_exceptions_direct() {
-        let cfg = build_config(&reality(), &prefs("system", true, "example.org\nC:\\Games\\game.exe")).unwrap();
+        let cfg = sample_config(&reality(), &prefs("system", true, "example.org\nC:\\Games\\game.exe")).unwrap();
         let rules = cfg["route"]["rules"].to_string();
         assert!(rules.contains("ip_is_private"));
         assert!(rules.contains(".ru"));
@@ -603,7 +610,7 @@ mod tests {
 
     #[test]
     fn full_tunnel_skips_the_ru_bypass() {
-        let cfg = build_config(&reality(), &prefs("system", false, "notes.exe")).unwrap();
+        let cfg = sample_config(&reality(), &prefs("system", false, "notes.exe")).unwrap();
         let rules = cfg["route"]["rules"].to_string();
         assert!(rules.contains("ip_is_private"));
         assert!(rules.contains("de.example"));
@@ -620,7 +627,7 @@ mod tests {
         settings.multiplex = true;
         settings.ip_strategy = "ipv4_only".into();
         settings.mixed_port = 2080;
-        let cfg = build_config(&reality(), &settings).unwrap();
+        let cfg = sample_config(&reality(), &settings).unwrap();
         assert_eq!(cfg["inbounds"][0]["listen_port"], 2080);
         assert_eq!(cfg["dns"]["strategy"], "ipv4_only");
         assert_eq!(cfg["outbounds"][0]["tls"]["fragment"], true);
@@ -631,7 +638,7 @@ mod tests {
         assert!(rules.contains("game.exe"));
 
         let plain = parse_share_link("ss://YWVzLTI1Ni1nY206c2VjcmV0@1.2.3.4:8388#Tokyo").unwrap();
-        let mux = build_config(&plain, &settings).unwrap();
+        let mux = sample_config(&plain, &settings).unwrap();
         assert_eq!(mux["outbounds"][0]["multiplex"]["enabled"], true);
         assert_eq!(mux["outbounds"][0]["multiplex"]["protocol"], "h2mux");
         assert_eq!(mux["outbounds"][0]["multiplex"]["max_connections"], 4);
@@ -639,7 +646,7 @@ mod tests {
 
         settings.ip_strategy = "auto".into();
         settings.mixed_port = 0;
-        let auto = build_config(&reality(), &settings).unwrap();
+        let auto = sample_config(&reality(), &settings).unwrap();
         assert!(auto["dns"].get("strategy").is_none());
         assert_eq!(auto["inbounds"][0]["listen_port"], 10808);
     }
@@ -656,7 +663,7 @@ mod tests {
                 }
             }
         }
-        let cfg = build_config(&plain, &prefs("system", false, "")).unwrap();
+        let cfg = sample_config(&plain, &prefs("system", false, "")).unwrap();
         let proxy = &cfg["outbounds"][0];
         assert!(proxy.get("flow").is_none());
         assert_eq!(proxy["tls"]["utls"]["enabled"], true);
@@ -670,10 +677,21 @@ mod tests {
             outbound["down_mbps"] = json!("fast");
             outbound["flow"] = json!("");
         }
-        let hy_cfg = build_config(&hy, &prefs("system", false, "")).unwrap();
+        let hy_cfg = sample_config(&hy, &prefs("system", false, "")).unwrap();
         assert_eq!(hy_cfg["outbounds"][0]["up_mbps"], 2000);
         assert!(hy_cfg["outbounds"][0].get("down_mbps").is_none());
         assert!(hy_cfg["outbounds"][0].get("flow").is_none());
+    }
+
+    #[test]
+    fn learned_domains_are_proxied_before_direct_suffixes() {
+        let cfg = build_config(&reality(), &prefs("system", true, "example.org"), &["discord.com".into()]).unwrap();
+        let rules = cfg["route"]["rules"].as_array().unwrap();
+        let proxy_at = rules.iter().position(|rule| rule["domain_suffix"][0] == "discord.com").unwrap();
+        let direct_at = rules.iter().position(|rule| rule["outbound"] == "direct" && rule["domain_suffix"].is_array()).unwrap();
+        assert!(proxy_at < direct_at);
+        assert_eq!(rules[proxy_at]["outbound"], "proxy");
+        assert_eq!(rules[proxy_at]["action"], "route");
     }
 
     #[test]
@@ -692,7 +710,7 @@ mod tests {
                 }
             }
         }
-        let cfg = build_config(&node, &settings).unwrap();
+        let cfg = sample_config(&node, &settings).unwrap();
         let dir = std::env::temp_dir().join("fluxtun-singbox-check");
         std::fs::create_dir_all(&dir).unwrap();
         let path = dir.join("config.json");

@@ -211,6 +211,19 @@ const ru = {
   updateError: "Не удалось проверить обновления",
   updateNotes: "Что нового",
   updateRestarting: "Установщик запускается, приложение закроется",
+  autopilotDetect: "Похоже, ТСПУ блокирует {domain}",
+  autopilotRoute: "Пустить через VPN",
+  autopilotDismiss: "Закрыть",
+  autopilotHealed: "Автопилот: {domain} переведён через VPN",
+  autopilotTitle: "Автопилот анти-ТСПУ",
+  autopilotHint: "Анализирует логи ядра и автоматически направляет заблокированные домены через VPN.",
+  autopilotEnable: "Обнаружение блокировок ТСПУ",
+  autopilotAutoAdd: "Автоматически добавлять сбойные домены без подтверждения",
+  autopilotLearned: "Маршруты, добавленные Автопилотом",
+  autopilotClear: "Очистить всё",
+  autopilotEmpty: "Автопилот ещё не добавил ни одного домена",
+  autopilotRemove: "Удалить",
+  autopilotError: "Ошибка Автопилота",
 } as const;
 
 const en: Record<keyof typeof ru, string> = {
@@ -424,6 +437,19 @@ const en: Record<keyof typeof ru, string> = {
   updateError: "Could not check for updates",
   updateNotes: "What's new",
   updateRestarting: "The installer is starting, the app will close",
+  autopilotDetect: "DPI blocking may be affecting {domain}",
+  autopilotRoute: "Route via VPN",
+  autopilotDismiss: "Dismiss",
+  autopilotHealed: "Autopilot: {domain} is now routed via VPN",
+  autopilotTitle: "Smart Anti-DPI Autopilot",
+  autopilotHint: "Watches core logs and automatically routes blocked domains through the VPN.",
+  autopilotEnable: "Detect DPI / TSPU blocks",
+  autopilotAutoAdd: "Silently add failing domains without confirmation",
+  autopilotLearned: "Domains routed by the Autopilot",
+  autopilotClear: "Clear all",
+  autopilotEmpty: "The Autopilot has not added any domains yet",
+  autopilotRemove: "Remove",
+  autopilotError: "Autopilot error",
 };
 
 export type Key = keyof typeof ru;

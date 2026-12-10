@@ -80,7 +80,14 @@ fn hooks(app: &AppHandle) -> Hooks {
                 let state = log_app.state::<AppState>();
                 lock(&state.inner).core.push_log(line.clone());
             }
-            let _ = log_app.emit("core-log", line);
+            let _ = log_app.emit("core-log", line.clone());
+            let autopilot = log_app.state::<crate::autopilot::Autopilot>();
+            if crate::autopilot_commands::handle_log_line(&log_app, &autopilot, &line) {
+                let app = log_app.clone();
+                tauri::async_runtime::spawn(async move {
+                    let _ = reload_running_core(app).await;
+                });
+            }
         }),
         on_exit: Arc::new(move |generation, code, detail| {
             let should_emit = {
@@ -158,6 +165,9 @@ fn begin_connect(session: &mut Session, app: &AppHandle) -> Result<std::sync::mp
         .ok_or_else(|| "no_server".to_string())?;
     let settings = session.store.db.settings.clone();
     let engine = choose_engine(&server, &settings);
+    let autopilot = app.state::<crate::autopilot::Autopilot>();
+    let learned = autopilot.learned_domains();
+    autopilot.reset_runtime();
     let dir = store::data_dir();
     std::fs::create_dir_all(&dir).map_err(|error| error.to_string())?;
     let (exe, config_path, listen_port) = if engine == "xray" {
@@ -195,7 +205,7 @@ fn begin_connect(session: &mut Session, app: &AppHandle) -> Result<std::sync::mp
                 session.core.push_log(format!("wintun.dll: {}", dll.display()));
             }
         }
-        let config = build_config(&server, &settings)?;
+        let config = build_config(&server, &settings, &learned)?;
         let config_path = dir.join("sing-box.json");
         let body = serde_json::to_string_pretty(&config).map_err(|error| error.to_string())?;
         std::fs::write(&config_path, body).map_err(|error| error.to_string())?;
@@ -280,6 +290,18 @@ fn clear_logs(state: State<'_, AppState>) {
 #[tauri::command]
 fn is_admin() -> bool {
     elevate::is_admin()
+}
+
+pub async fn reload_running_core(app: AppHandle) -> Result<(), String> {
+    let running = {
+        let state = app.state::<AppState>();
+        let session = lock(&state.inner);
+        session.core.status == "connected" || session.core.status == "connecting"
+    };
+    if running {
+        connect(app).await?;
+    }
+    Ok(())
 }
 
 #[tauri::command]
@@ -1307,6 +1329,11 @@ pub fn bind(builder: tauri::Builder<tauri::Wry>) -> tauri::Builder<tauri::Wry> {
         browse_app_executable,
         detect_conflicting_apps,
         kill_conflicting_apps,
+        crate::autopilot_commands::autopilot_get,
+        crate::autopilot_commands::autopilot_set,
+        crate::autopilot_commands::autopilot_accept_domain,
+        crate::autopilot_commands::autopilot_forget_domain,
+        crate::autopilot_commands::autopilot_clear_learned,
     ])
 }
 
