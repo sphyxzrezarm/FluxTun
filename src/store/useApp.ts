@@ -2,6 +2,7 @@ import { create } from "zustand";
 import { api, onEvent } from "../lib/api";
 import { explain, t } from "../lib/i18n";
 import { readStoredTheme, writeStoredTheme } from "../lib/theme";
+import { readCachedBeta, sameAppVersion, writeCachedBeta } from "../lib/version";
 import type { ExitInfo, ImportConfigurationPayload, ImportResult, Language, PingResult, SettingsPatch, SpeedSample, Tab, Traffic, UiState } from "../types";
 
 interface Toast {
@@ -89,6 +90,7 @@ interface AppStore {
   toasts: Toast[];
   pinging: boolean;
   pingingIds: string[];
+  isBeta: boolean;
   setTab: (tab: Tab) => void;
   setSheet: (open: boolean) => void;
   setAdmin: (open: boolean) => void;
@@ -110,6 +112,7 @@ interface AppStore {
   pingAll: () => Promise<void>;
   pingOne: (id: string) => Promise<void>;
   patchSettings: (patch: SettingsPatch) => Promise<void>;
+  refreshReleaseChannel: () => Promise<void>;
   refreshExit: () => Promise<void>;
   clearLogs: () => Promise<void>;
   relaunch: () => Promise<void>;
@@ -118,6 +121,8 @@ interface AppStore {
 function language(): Language {
   return useApp.getState().state.settings.language;
 }
+
+let releaseChannelTicket = 0;
 
 async function guard(work: () => Promise<void>) {
   try {
@@ -157,6 +162,7 @@ export const useApp = create<AppStore>((set, get) => ({
   toasts: [],
   pinging: false,
   pingingIds: [],
+  isBeta: readCachedBeta(initial.appVersion),
   setTab: (tab) => set({ tab, sheetOpen: false }),
   setSheet: (sheetOpen) => set({ sheetOpen }),
   setAdmin: (adminOpen) => set({ adminOpen }),
@@ -168,10 +174,30 @@ export const useApp = create<AppStore>((set, get) => ({
     window.setTimeout(() => get().dismiss(id), 3400);
   },
   dismiss: (id) => set((store) => ({ toasts: store.toasts.filter((toast) => toast.id !== id) })),
+  refreshReleaseChannel: async () => {
+    const version = get().state.appVersion;
+    const ticket = ++releaseChannelTicket;
+    set({ isBeta: readCachedBeta(version) });
+    try {
+      const channel = await api.releaseChannel();
+      if (ticket !== releaseChannelTicket || !sameAppVersion(get().state.appVersion, version)) return;
+      if (!sameAppVersion(channel.version, version) || typeof channel.isBeta !== "boolean") {
+        set({ isBeta: readCachedBeta(version) });
+        return;
+      }
+      writeCachedBeta(version, channel.isBeta);
+      if (ticket !== releaseChannelTicket || !sameAppVersion(get().state.appVersion, version)) return;
+      set({ isBeta: channel.isBeta });
+    } catch {
+      if (ticket !== releaseChannelTicket || !sameAppVersion(get().state.appVersion, version)) return;
+      set({ isBeta: readCachedBeta(version) });
+    }
+  },
   boot: async () => {
     const unsubs: Array<() => void> = [];
     unsubs.push(await onEvent<UiState>("core-state", (next) => {
       if (next.connection.error?.includes("need_admin")) get().setAdmin(true);
+      const previousVersion = get().state.appVersion;
       set((store) => {
         const connected = next.connection.status === "connected";
         const stayed = connected && store.state.connection.status === "connected";
@@ -185,6 +211,10 @@ export const useApp = create<AppStore>((set, get) => ({
           exitInfo: connected ? store.exitInfo : null,
         };
       });
+      if (!sameAppVersion(next.appVersion, previousVersion)) {
+        set({ isBeta: readCachedBeta(next.appVersion) });
+        void get().refreshReleaseChannel();
+      }
     }));
     unsubs.push(await onEvent<boolean>("overlay-visibility-changed", (visible) => {
       set((store) => ({
@@ -252,10 +282,13 @@ export const useApp = create<AppStore>((set, get) => ({
         ready: true,
         state: restored,
         logs,
+        isBeta: readCachedBeta(restored.appVersion),
         traffic: state.connection.status === "connected" ? get().traffic : { up: 0, down: 0 },
       });
+      void get().refreshReleaseChannel();
     } catch (error) {
       set({ ready: true });
+      void get().refreshReleaseChannel();
       get().pushToast(explain(language(), error));
     }
     return () => unsubs.forEach((unsub) => unsub());

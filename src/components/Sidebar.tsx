@@ -1,9 +1,11 @@
 import type { ComponentType } from "react";
 import { Coffee, Plus, Settings } from "lucide-react";
+import { AppVersion } from "./AppVersion";
 import { HomeIcon, LogsIcon, RouteIcon, ServersIcon } from "./Icons";
 import { ModeSwitch } from "./ModeSwitch";
 import { QrButton } from "./QrButton";
 import { t } from "../lib/i18n";
+import { formatAppVersion } from "../lib/version";
 import { useApp } from "../store/useApp";
 import type { Tab } from "../types";
 
@@ -21,6 +23,7 @@ export function Sidebar() {
   const state = useApp((store) => store.state);
   const setImport = useApp((store) => store.setImport);
   const setSupport = useApp((store) => store.setSupport);
+  const isBeta = useApp((store) => store.isBeta);
   const lang = state.settings.language;
   const inactiveIcon = state.settings.theme === "light" ? "text-slate-600" : "text-neutral-300";
   const connected = state.connection.status === "connected";
@@ -71,8 +74,8 @@ export function Sidebar() {
           <span className="min-w-0 truncate">{t(lang, "supportProject")}</span>
         </button>
       </div>
-      <div className="side-version tabular-nums px-1 text-[11px] mt-auto pt-3" style={{ color: "var(--muted)" }} title={`FluxTun v${state.appVersion}`}>
-        v{state.appVersion}
+      <div className="side-version tabular-nums px-1 text-[11px] mt-auto pt-3" style={{ color: "var(--muted)" }} title={`FluxTun ${formatAppVersion(state.appVersion, isBeta)}`}>
+        <AppVersion version={state.appVersion} isBeta={isBeta} />
       </div>
     </aside>
   );

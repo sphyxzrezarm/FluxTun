@@ -1,4 +1,4 @@
-import type { ExitInfo, ImportConfigurationPayload, ImportResult, SettingsPatch, Traffic, UiState, UpdateInfo } from "../types";
+import type { ExitInfo, ImportConfigurationPayload, ImportResult, ReleaseChannel, SettingsPatch, Traffic, UiState, UpdateInfo } from "../types";
 import { isTauri } from "./tauri";
 
 type Handler = (payload: unknown) => void;
@@ -243,7 +243,10 @@ async function mockInvoke<T>(command: string, args?: Record<string, unknown>): P
         body: "",
         downloadUrl: null,
         available: false,
+        prerelease: false,
       } as T;
+    case "release_channel":
+      return { version: mock.appVersion, isBeta: null } as T;
     case "install_update":
       throw new Error("preview");
     case "relaunch_admin":
@@ -327,6 +330,7 @@ export const api = {
   pingServer: (id: string) => invoke<UiState>("ping_server", { id }),
   updateSettings: (patch: SettingsPatch) => invoke<UiState>("update_settings", { patch }),
   checkUpdate: () => invoke<UpdateInfo>("check_update"),
+  releaseChannel: () => invoke<ReleaseChannel>("release_channel"),
   installUpdate: (url: string) => invoke<void>("install_update", { url }),
   setOverlayVisible: (visible: boolean) => invoke<void>("set_overlay_visible", { visible }),
   exitInfo: () => invoke<ExitInfo | null>("exit_info"),

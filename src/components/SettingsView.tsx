@@ -4,6 +4,7 @@ import { Check, Snowflake } from "lucide-react";
 import { invoke, onEvent } from "../lib/api";
 import { writeStoredTheme } from "../lib/theme";
 import { readSnowfall, writeSnowfall } from "../lib/snowfall";
+import { AppVersion } from "./AppVersion";
 import { GlassSelect } from "./GlassSelect";
 import { Switch } from "./Switch";
 import { t } from "../lib/i18n";
@@ -23,6 +24,7 @@ export function SettingsView() {
   const patch = useApp((store) => store.patchSettings);
   const connection = useApp((store) => store.state.connection);
   const appVersion = useApp((store) => store.state.appVersion);
+  const isBeta = useApp((store) => store.isBeta);
   const setTab = useApp((store) => store.setTab);
   const lang = settings.language;
 
@@ -44,6 +46,7 @@ export function SettingsView() {
     setUpdateState("checking");
     setUpdate(null);
     setProgress(null);
+    const channel = useApp.getState().refreshReleaseChannel();
     try {
       const info = await invoke<UpdateInfo>("check_update");
       setUpdate(info);
@@ -51,6 +54,7 @@ export function SettingsView() {
     } catch {
       setUpdateState("error");
     }
+    await channel;
   };
 
   const installUpdate = async () => {
@@ -254,7 +258,7 @@ export function SettingsView() {
                 <div>
                   <div className="text-[14px] font-medium leading-[1.35] tracking-[-0.01em]">{t(lang, "updatesTitle")}</div>
                   <div className="mt-1 text-[12.5px] leading-[1.35] tracking-[-0.005em]" style={{ color: "var(--muted)", fontVariantNumeric: "tabular-nums" }}>
-                    {t(lang, "versionLabel")} v{appVersion}
+                    {t(lang, "versionLabel")} <AppVersion version={appVersion} isBeta={isBeta} />
                   </div>
                 </div>
                 <button
@@ -268,7 +272,7 @@ export function SettingsView() {
               </div>
               {updateState === "current" ? (
                 <p className="mt-2 text-[12.5px]" style={{ color: "var(--good)" }}>
-                  {t(lang, "updateCurrent")} (v{appVersion})
+                  {t(lang, "updateCurrent")} (<AppVersion version={appVersion} isBeta={isBeta} />)
                 </p>
               ) : null}
               {updateState === "error" ? (
@@ -278,7 +282,7 @@ export function SettingsView() {
                 <div className="update-card mt-3">
                   <div className="flex items-center justify-between gap-3">
                     <span className="text-[14px] font-semibold tracking-[-0.01em]">
-                      {t(lang, "updateAvailable")}: v{update.latestVersion}
+                      {t(lang, "updateAvailable")}: <AppVersion version={update.latestVersion} isBeta={update.prerelease} />
                     </span>
                     <span className="text-[12px]" style={{ color: "var(--muted)", fontVariantNumeric: "tabular-nums" }}>
                       {update.tagName}

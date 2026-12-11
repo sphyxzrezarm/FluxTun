@@ -706,6 +706,7 @@ struct UpdateInfo {
     body: String,
     download_url: Option<String>,
     available: bool,
+    prerelease: bool,
 }
 
 #[derive(Clone, serde::Serialize)]
@@ -716,6 +717,7 @@ struct UpdateProgress {
 }
 
 const RELEASES_API: &str = "https://api.github.com/repos/sphyxzrezarm/FluxTun/releases?per_page=10";
+const RELEASE_TAG_API: &str = "https://api.github.com/repos/sphyxzrezarm/FluxTun/releases/tags/v";
 const UPDATE_LIMIT: u64 = 512 * 1024 * 1024;
 
 fn version_is_newer(latest: &str, current: &str) -> bool {
@@ -738,6 +740,74 @@ fn version_is_newer(latest: &str, current: &str) -> bool {
         }
     }
     false
+}
+
+fn app_version() -> String {
+    env!("CARGO_PKG_VERSION")
+        .trim()
+        .trim_start_matches(|ch: char| ch == 'v' || ch == 'V')
+        .to_string()
+}
+
+fn release_is_beta(status: u16, body: Option<&serde_json::Value>) -> Option<bool> {
+    if status == 404 {
+        return Some(true);
+    }
+    if status != 200 {
+        return None;
+    }
+    let body = body?;
+    let prerelease = body.get("prerelease").and_then(|value| value.as_bool());
+    let draft = body.get("draft").and_then(|value| value.as_bool());
+    match (prerelease, draft) {
+        (Some(true), _) => Some(true),
+        (Some(false), Some(false)) => Some(false),
+        _ => None,
+    }
+}
+
+#[derive(serde::Serialize)]
+#[serde(rename_all = "camelCase")]
+struct ReleaseChannel {
+    version: String,
+    is_beta: Option<bool>,
+}
+
+#[tauri::command]
+async fn release_channel() -> ReleaseChannel {
+    let version = app_version();
+    let unknown = ReleaseChannel {
+        version: version.clone(),
+        is_beta: None,
+    };
+    let client = match reqwest::Client::builder()
+        .user_agent("FluxTun")
+        .timeout(Duration::from_secs(15))
+        .build()
+    {
+        Ok(client) => client,
+        Err(_) => return unknown,
+    };
+    let response = match client
+        .get(format!("{RELEASE_TAG_API}{version}"))
+        .header("Accept", "application/vnd.github+json")
+        .send()
+        .await
+    {
+        Ok(response) => response,
+        Err(_) => return unknown,
+    };
+    let status = response.status().as_u16();
+    let body = if status == 200 {
+        response.json::<serde_json::Value>().await.ok()
+    } else {
+        drop(response);
+        None
+    };
+    ReleaseChannel {
+        version,
+        is_beta: release_is_beta(status, body.as_ref()),
+    }
 }
 
 #[tauri::command]
@@ -794,7 +864,11 @@ async fn check_update(app: AppHandle) -> Result<UpdateInfo, String> {
         })
         .and_then(|asset| asset.get("browser_download_url").and_then(|value| value.as_str()))
         .map(str::to_string);
-    let current_version = env!("CARGO_PKG_VERSION").to_string();
+    let prerelease = release
+        .get("prerelease")
+        .and_then(|value| value.as_bool())
+        .unwrap_or(false);
+    let current_version = app_version();
     let available = version_is_newer(&latest_version, &current_version);
     if available && download_url.is_none() {
         return Err(text(
@@ -810,6 +884,7 @@ async fn check_update(app: AppHandle) -> Result<UpdateInfo, String> {
         body,
         download_url,
         available,
+        prerelease,
     })
 }
 
@@ -1319,6 +1394,7 @@ pub fn bind(builder: tauri::Builder<tauri::Wry>) -> tauri::Builder<tauri::Wry> {
         update_settings,
         exit_info,
         check_update,
+        release_channel,
         install_update,
         relaunch_admin,
         open_external,
@@ -1389,4 +1465,43 @@ pub(crate) fn set_overlay_visible(app: AppHandle, visible: bool) -> Result<(), S
     emit_state(&app);
     crate::tray::refresh(&app);
     Ok(())
+}
+
+#[cfg(test)]
+mod tests {
+    use super::release_is_beta;
+
+    fn release(prerelease: bool, draft: bool) -> serde_json::Value {
+        serde_json::json!({ "prerelease": prerelease, "draft": draft })
+    }
+
+    #[test]
+    fn missing_tag_is_beta() {
+        assert_eq!(release_is_beta(404, None), Some(true));
+    }
+
+    #[test]
+    fn prerelease_is_beta() {
+        assert_eq!(release_is_beta(200, Some(&release(true, false))), Some(true));
+        assert_eq!(release_is_beta(200, Some(&release(true, true))), Some(true));
+        assert_eq!(
+            release_is_beta(200, Some(&serde_json::json!({ "prerelease": true }))),
+            Some(true)
+        );
+    }
+
+    #[test]
+    fn stable_release_is_not_beta() {
+        assert_eq!(release_is_beta(200, Some(&release(false, false))), Some(false));
+    }
+
+    #[test]
+    fn rate_limit_and_incomplete_payload_stay_unknown() {
+        assert_eq!(release_is_beta(403, None), None);
+        assert_eq!(release_is_beta(429, None), None);
+        assert_eq!(release_is_beta(500, None), None);
+        assert_eq!(release_is_beta(200, None), None);
+        assert_eq!(release_is_beta(200, Some(&release(false, true))), None);
+        assert_eq!(release_is_beta(200, Some(&serde_json::json!({}))), None);
+    }
 }

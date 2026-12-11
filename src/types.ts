@@ -106,6 +106,12 @@ export interface UpdateInfo {
   body: string;
   downloadUrl: string | null;
   available: boolean;
+  prerelease: boolean;
+}
+
+export interface ReleaseChannel {
+  version: string;
+  isBeta: boolean | null;
 }
 
 export interface UpdateProgress {
