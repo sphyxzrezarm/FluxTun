@@ -19,6 +19,7 @@ pub struct RouteBackup {
     pub multiplex: bool,
     pub ip_strategy: String,
     pub mixed_port: u16,
+    pub game_voice_booster: bool,
 }
 
 pub struct Store {
@@ -375,6 +376,14 @@ impl Store {
         if let Some(hotkey) = patch.overlay_hotkey {
             settings.overlay_hotkey = crate::overlay::normalize_hotkey(&hotkey);
         }
+        if let Some(enabled) = patch.game_voice_booster {
+            if settings.game_voice_booster != enabled {
+                settings.game_voice_booster = enabled;
+                if settings.mode == "tun" {
+                    route_changed = true;
+                }
+            }
+        }
         if let Some(url) = patch.ping_url {
             let cleaned = url.trim().chars().filter(|ch| !ch.is_control()).take(240).collect::<String>();
             if cleaned.starts_with("http://") || cleaned.starts_with("https://") {
@@ -395,6 +404,7 @@ impl Store {
             multiplex: settings.multiplex,
             ip_strategy: settings.ip_strategy.clone(),
             mixed_port: settings.mixed_port,
+            game_voice_booster: settings.game_voice_booster,
         }
     }
 
@@ -408,6 +418,7 @@ impl Store {
         settings.multiplex = backup.multiplex;
         settings.ip_strategy = backup.ip_strategy;
         settings.mixed_port = backup.mixed_port;
+        settings.game_voice_booster = backup.game_voice_booster;
     }
 
     pub fn set_mode(&mut self, mode: &str) {
@@ -551,6 +562,9 @@ fn apply_user_config(db: &mut Database) -> bool {
         }
     }
     settings.overlay_enabled = bool_field(&value, &["overlay_enabled", "overlayEnabled"]).unwrap_or(false);
+    if let Some(enabled) = bool_field(&value, &["game_voice_booster", "gameVoiceBooster"]) {
+        settings.game_voice_booster = enabled;
+    }
     true
 }
 
@@ -590,6 +604,7 @@ fn write_user_config(settings: &crate::models::Settings) -> Result<(), String> {
         "ping_default_version": 3,
         "device_hwid": settings.device_hwid,
         "overlay_enabled": settings.overlay_enabled,
+        "game_voice_booster": settings.game_voice_booster,
     });
     let text = serde_json::to_string_pretty(&body).map_err(|error| error.to_string())?;
     fs::write(dir.join("config.json"), text).map_err(|error| error.to_string())

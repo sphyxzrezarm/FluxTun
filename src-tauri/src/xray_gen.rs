@@ -152,6 +152,21 @@ fn routing_rules(server: &ServerNode, settings: &Settings) -> Vec<Value> {
             "outboundTag": "proxy"
         }));
     }
+    let (voice, games) = crate::config_gen::game_voice_split(settings);
+    if !voice.is_empty() {
+        rules.push(json!({
+            "type": "field",
+            "process": voice,
+            "outboundTag": "proxy"
+        }));
+    }
+    if !games.is_empty() {
+        rules.push(json!({
+            "type": "field",
+            "process": games,
+            "outboundTag": "direct"
+        }));
+    }
     rules
 }
 

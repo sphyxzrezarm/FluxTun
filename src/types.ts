@@ -31,6 +31,7 @@ export interface Settings {
   overlayEnabled: boolean;
   overlayHotkey: string;
   deviceHwid: string;
+  gameVoiceBooster: boolean;
 }
 
 export interface Subscription {
@@ -157,6 +158,7 @@ export interface SettingsPatch {
   coreEngine?: "auto" | "sing-box" | "xray";
   overlayEnabled?: boolean;
   overlayHotkey?: string;
+  gameVoiceBooster?: boolean;
 }
 
 export interface ExitInfo {

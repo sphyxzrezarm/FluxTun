@@ -78,6 +78,11 @@ export function HomeView() {
             <div className="text-[12.5px] leading-[1.35] tracking-[-0.005em]" style={{ color: "var(--muted)", opacity: 0.85 }}>
               {status === "connected" ? t(lang, "tapToDisconnect") : t(lang, "tapToConnect")}
             </div>
+            {state.settings.gameVoiceBooster && state.settings.mode === "tun" ? (
+              <div className="text-[12px] leading-[1.35] tracking-[-0.005em]" style={{ color: "var(--muted)" }}>
+                {t(lang, "gameVoiceStatus")}
+              </div>
+            ) : null}
           </div>
         </div>
         <div className="server-stack h-full flex flex-col justify-between">

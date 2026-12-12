@@ -651,6 +651,22 @@ async fn measure_delay(app: &AppHandle, server: &crate::models::ServerNode, meth
 }
 
 #[tauri::command]
+async fn get_channel_quality(app: AppHandle) -> crate::ping::ChannelQuality {
+    let connected = {
+        let state = app.state::<AppState>();
+        let session = lock(&state.inner);
+        session.core.status == "connected"
+    };
+    if !connected {
+        return crate::ping::ChannelQuality { ping_ms: None, jitter_ms: 0, packet_loss: 100 };
+    }
+    match tokio::task::spawn_blocking(crate::ping::channel_quality).await {
+        Ok(quality) => quality,
+        Err(_) => crate::ping::ChannelQuality { ping_ms: None, jitter_ms: 0, packet_loss: 100 },
+    }
+}
+
+#[tauri::command]
 async fn update_settings(app: AppHandle, patch: SettingsPatch) -> Result<UiState, String> {
     let autostart = patch.autostart;
     let plan = {
@@ -1391,6 +1407,7 @@ pub fn bind(builder: tauri::Builder<tauri::Wry>) -> tauri::Builder<tauri::Wry> {
         refresh_subscription,
         ping_all,
         ping_server,
+        get_channel_quality,
         update_settings,
         exit_info,
         check_update,

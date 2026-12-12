@@ -2,8 +2,10 @@ import { useEffect, useRef, useState } from 'react';
 import { listen } from "@tauri-apps/api/event";
 import { getCurrentWindow, LogicalSize } from "@tauri-apps/api/window";
 import { AnimatePresence, motion } from "framer-motion";
+import { Gamepad2 } from "lucide-react";
 
 import { api, invoke, onEvent } from "../lib/api";
+import { isTauri } from "../lib/tauri";
 import { formatRate } from "../lib/format";
 import { t } from "../lib/i18n";
 import { readStoredTheme } from "../lib/theme";
@@ -22,6 +24,12 @@ type VpnTelemetry = {
 const pillEase = [0.22, 1, 0.36, 1] as const;
 const pillTransition = { duration: 0.25, ease: pillEase };
 
+type ChannelQuality = {
+  pingMs: number | null;
+  jitterMs: number;
+  packetLoss: number;
+};
+
 export function OverlayPill() {
   const [data, setData] = useState<VpnTelemetry>({
     connected: false,
@@ -33,6 +41,8 @@ export function OverlayPill() {
   });
   const [isHovered, setIsHovered] = useState(false);
   const [busy, setBusy] = useState(false);
+  const [gameHud, setGameHud] = useState(false);
+  const [quality, setQuality] = useState<ChannelQuality | null>(null);
   const pillRef = useRef<HTMLDivElement | null>(null);
   const hoverTimer = useRef<number | null>(null);
   const [theme, setTheme] = useState<Theme>(() => readStoredTheme() ?? "dark");
@@ -86,8 +96,13 @@ export function OverlayPill() {
 
   useEffect(() => {
     const node = pillRef.current;
-    if (!node) return;
-    const window_ = getCurrentWindow();
+    if (!node || !isTauri()) return;
+    let window_;
+    try {
+      window_ = getCurrentWindow();
+    } catch {
+      return;
+    }
     let frame = 0;
     let width = 0;
     let height = 0;
@@ -112,11 +127,13 @@ export function OverlayPill() {
     });
 
     observer.observe(node);
+    const rect = node.getBoundingClientRect();
+    commit(Math.ceil(rect.width), Math.ceil(rect.height));
     return () => {
       cancelAnimationFrame(frame);
       observer.disconnect();
     };
-  }, []);
+  }, [gameHud]);
 
   useEffect(
     () => () => {
@@ -124,6 +141,29 @@ export function OverlayPill() {
     },
     [],
   );
+
+  useEffect(() => {
+    if (!gameHud || !data.connected) {
+      setQuality(null);
+      return;
+    }
+    let stop = false;
+    let timer = 0;
+    const run = async () => {
+      try {
+        const next = await invoke<ChannelQuality>("get_channel_quality");
+        if (!stop) setQuality(next);
+      } catch {
+        if (!stop) setQuality(null);
+      }
+      if (!stop) timer = window.setTimeout(() => void run(), 2500);
+    };
+    void run();
+    return () => {
+      stop = true;
+      window.clearTimeout(timer);
+    };
+  }, [gameHud, data.connected]);
 
   function openActions() {
     if (hoverTimer.current !== null) {
@@ -161,6 +201,27 @@ export function OverlayPill() {
   }
 
   const ip = data.externalIp.trim() || t(lang, "overlayLocalIp");
+  const sample = data.connected ? quality : null;
+  const noAnswer = !sample || sample.pingMs == null;
+  const pingText = noAnswer ? "—" : `${sample.pingMs}ms`;
+  const jitterText = noAnswer ? "—" : `${sample.jitterMs}ms`;
+  const lossText = !data.connected || !sample || sample.pingMs == null ? "100%" : `${sample.packetLoss}%`;
+  const jitterHot = Boolean(sample && sample.pingMs != null && sample.jitterMs > 25);
+  const lossHot = Boolean(sample && sample.packetLoss > 0);
+  const spike = mono
+    ? "font-semibold underline decoration-white/70 underline-offset-[3px]"
+    : light
+      ? "font-semibold text-slate-950 underline decoration-slate-500/80 underline-offset-[3px]"
+      : "font-semibold text-white underline decoration-white/70 underline-offset-[3px]";
+  const gameBtn = gameHud
+    ? light
+      ? "border-slate-400 bg-slate-900 text-white"
+      : mono
+        ? "border-white/55 bg-white text-black"
+        : "border-white/40 bg-white/[0.14] text-white"
+    : light
+      ? "border-slate-300 bg-white text-slate-700"
+      : "border-white/15 bg-transparent text-white/80";
 
   const capsuleClass = light
     ? "bg-white/92 backdrop-blur-2xl border border-slate-300/90 text-slate-900"
@@ -204,26 +265,47 @@ export function OverlayPill() {
         onMouseLeave={closeActions}
       >
         <div className="flex h-10 items-center gap-2 whitespace-nowrap">
-          <span className="flex shrink-0 items-center gap-1.5">
-            <i
-              className={`h-2 w-2 shrink-0 rounded-full ${
-                data.connected
-                  ? mono
-                    ? "bg-white shadow-[0_0_8px_rgba(255,255,255,0.75)]"
-                    : "bg-emerald-400 shadow-[0_0_8px_#34d399]"
-                  : light
-                    ? "bg-slate-400"
-                    : "bg-slate-400"
-              }`}
-            />
-            <span className="shrink-0">{data.connected ? t(lang, "overlayOn") : t(lang, "overlayOff")}</span>
-          </span>
-          <span className={`shrink-0 tabular-nums ${topMuted}`}>↓ {formatRate(data.downloadSpeed)}</span>
-          <span className={`shrink-0 tabular-nums ${topMuted}`}>↑ {formatRate(data.uploadSpeed)}</span>
-          <span className="flex shrink-0 items-center gap-1.5">
-            <CountryFlag code={data.countryCode} compact />
-            <span className={`shrink-0 tabular-nums ${ipClass}`}>{ip}</span>
-          </span>
+          {gameHud ? (
+            <span className={`shrink-0 tabular-nums ${topMuted}`}>
+              <span>Ping {pingText}</span>
+              <span> · </span>
+              <span className={jitterHot ? spike : undefined}>Jitter {jitterText}</span>
+              <span> · </span>
+              <span className={lossHot ? spike : undefined}>Loss {lossText}</span>
+            </span>
+          ) : (
+            <>
+              <span className="flex shrink-0 items-center gap-1.5">
+                <i
+                  className={`h-2 w-2 shrink-0 rounded-full ${
+                    data.connected
+                      ? mono
+                        ? "bg-white shadow-[0_0_8px_rgba(255,255,255,0.75)]"
+                        : "bg-emerald-400 shadow-[0_0_8px_#34d399]"
+                      : light
+                        ? "bg-slate-400"
+                        : "bg-slate-400"
+                  }`}
+                />
+                <span className="shrink-0">{data.connected ? t(lang, "overlayOn") : t(lang, "overlayOff")}</span>
+              </span>
+              <span className={`shrink-0 tabular-nums ${topMuted}`}>↓ {formatRate(data.downloadSpeed)}</span>
+              <span className={`shrink-0 tabular-nums ${topMuted}`}>↑ {formatRate(data.uploadSpeed)}</span>
+              <span className="flex shrink-0 items-center gap-1.5">
+                <CountryFlag code={data.countryCode} compact />
+                <span className={`shrink-0 tabular-nums ${ipClass}`}>{ip}</span>
+              </span>
+            </>
+          )}
+          <button
+            type="button"
+            className={`flex h-6 w-6 shrink-0 items-center justify-center rounded-full border ${gameBtn}`}
+            aria-pressed={gameHud}
+            aria-label={t(lang, "overlayGameHud")}
+            onClick={() => setGameHud((value) => !value)}
+          >
+            <Gamepad2 size={13} strokeWidth={1.8} />
+          </button>
         </div>
         <AnimatePresence initial={false}>
           {isHovered ? (

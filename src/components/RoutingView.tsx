@@ -39,6 +39,14 @@ export function RoutingView() {
           <>
           <section className="tunnel glass">
             <div className="tunnel-title">{t(lang, "tunnelTitle")}</div>
+            <div className="tunnel-row" style={{ height: "auto", flexDirection: "column", alignItems: "stretch" }}>
+              <Switch
+                label={t(lang, "gameVoiceBooster")}
+                on={settings.gameVoiceBooster}
+                onChange={(gameVoiceBooster) => void patch({ gameVoiceBooster })}
+              />
+              <p className="!mt-1">{t(lang, "gameVoiceHint")}</p>
+            </div>
             <button type="button" className="tunnel-row" onClick={() => setPanel("rules")}>
               <span className="min-w-0 flex-1 truncate">{t(lang, "tunnelRules")}</span>
               <ChevronRight className="chevron h-4 w-4" />

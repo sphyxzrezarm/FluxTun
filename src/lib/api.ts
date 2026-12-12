@@ -31,6 +31,7 @@ const demo: UiState = {
     overlayEnabled: false,
     overlayHotkey: "Alt+V",
     deviceHwid: "a1b2c3d4e5f6789012345678abcdef01",
+    gameVoiceBooster: true,
   },
   subscriptions: [
     {
@@ -201,6 +202,9 @@ async function mockInvoke<T>(command: string, args?: Record<string, unknown>): P
       mock.servers = mock.servers.map((server) => server.id === args?.id ? { ...server, pingMs: 25 + Math.round(Math.random() * 80) } : server);
       publish();
       return structuredClone(mock) as T;
+    case "get_channel_quality":
+      if (mock.connection.status !== "connected") return { pingMs: null, jitterMs: 0, packetLoss: 100 } as T;
+      return { pingMs: 42, jitterMs: 3, packetLoss: 0 } as T;
     case "update_settings": {
       const patch = (args?.patch ?? {}) as SettingsPatch;
       mock.settings = { ...mock.settings, ...patch };

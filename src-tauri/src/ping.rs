@@ -222,6 +222,51 @@ async fn http_via_proxy(port: u16, test_url: &str) -> Option<u32> {
     Some(start.elapsed().as_millis().min(60_000) as u32)
 }
 
+const CHANNEL_ATTEMPTS: u32 = 5;
+const CHANNEL_TIMEOUT: Duration = Duration::from_millis(1500);
+
+#[derive(Debug, Clone, serde::Serialize)]
+#[serde(rename_all = "camelCase")]
+pub struct ChannelQuality {
+    pub ping_ms: Option<u32>,
+    pub jitter_ms: u32,
+    pub packet_loss: u32,
+}
+
+pub fn channel_quality() -> ChannelQuality {
+    static GATE: std::sync::Mutex<()> = std::sync::Mutex::new(());
+    let _hold = GATE.lock().unwrap_or_else(|error| error.into_inner());
+    let addr = SocketAddr::from(([1, 1, 1, 1], 443));
+    let mut samples = Vec::with_capacity(CHANNEL_ATTEMPTS as usize);
+    for _ in 0..CHANNEL_ATTEMPTS {
+        let start = Instant::now();
+        if TcpStream::connect_timeout(&addr, CHANNEL_TIMEOUT).is_ok() {
+            samples.push(start.elapsed().as_millis());
+        }
+    }
+    summarize_channel(&samples, CHANNEL_ATTEMPTS)
+}
+
+pub(crate) fn summarize_channel(samples: &[u128], attempts: u32) -> ChannelQuality {
+    let failed = attempts.saturating_sub(samples.len() as u32);
+    let packet_loss = if attempts == 0 { 0 } else { failed.saturating_mul(100) / attempts };
+    if samples.is_empty() {
+        return ChannelQuality { ping_ms: None, jitter_ms: 0, packet_loss };
+    }
+    let sum: u128 = samples.iter().copied().sum();
+    let ping_ms = ((sum as f64) / (samples.len() as f64)).round() as u32;
+    let jitter_ms = if samples.len() < 2 {
+        0
+    } else {
+        let mut drift = 0.0;
+        for pair in samples.windows(2) {
+            drift += (pair[1] as f64 - pair[0] as f64).abs();
+        }
+        (drift / (samples.len() - 1) as f64).round() as u32
+    };
+    ChannelQuality { ping_ms: Some(ping_ms), jitter_ms, packet_loss }
+}
+
 fn probe_port() -> u16 {
     use std::sync::atomic::{AtomicU32, Ordering};
     static NEXT: AtomicU32 = AtomicU32::new(0);
@@ -233,6 +278,22 @@ fn probe_port() -> u16 {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn channel_quality_averages_successful_probes() {
+        let partial = summarize_channel(&[40, 42, 80], 5);
+        assert_eq!(partial.ping_ms, Some(54));
+        assert_eq!(partial.jitter_ms, 20);
+        assert_eq!(partial.packet_loss, 40);
+        let one = summarize_channel(&[10], 5);
+        assert_eq!(one.ping_ms, Some(10));
+        assert_eq!(one.jitter_ms, 0);
+        assert_eq!(one.packet_loss, 80);
+        let none = summarize_channel(&[], 5);
+        assert_eq!(none.ping_ms, None);
+        assert_eq!(none.jitter_ms, 0);
+        assert_eq!(none.packet_loss, 100);
+    }
 
     #[test]
     fn reads_english_and_russian_ping_times() {

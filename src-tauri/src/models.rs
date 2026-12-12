@@ -8,6 +8,10 @@ fn bypass_default() -> bool {
     true
 }
 
+fn game_voice_booster_default() -> bool {
+    true
+}
+
 fn ip_strategy_default() -> String {
     "auto".into()
 }
@@ -105,6 +109,9 @@ pub struct Settings {
     /// Global shortcut that shows or hides the overlay. Example: `Alt+V`.
     #[serde(default = "overlay_hotkey_default")]
     pub overlay_hotkey: String,
+    /// In TUN, voice apps use the proxy and listed games stay direct.
+    #[serde(default = "game_voice_booster_default")]
+    pub game_voice_booster: bool,
 }
 
 impl Default for Settings {
@@ -135,6 +142,7 @@ impl Default for Settings {
             core_engine: core_engine_default(),
             overlay_enabled: false,
             overlay_hotkey: overlay_hotkey_default(),
+            game_voice_booster: true,
         }
     }
 }
@@ -166,6 +174,7 @@ pub struct SettingsPatch {
     pub core_engine: Option<String>,
     pub overlay_enabled: Option<bool>,
     pub overlay_hotkey: Option<String>,
+    pub game_voice_booster: Option<bool>,
 }
 
 #[derive(Debug, Clone, Serialize, Deserialize)]

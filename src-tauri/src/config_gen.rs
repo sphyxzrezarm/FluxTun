@@ -33,7 +33,7 @@ pub fn build_config(server: &ServerNode, settings: &Settings, learned: &[String]
             { "type": "direct", "tag": "direct" }
         ],
         "route": {
-            "rules": route_rules(&split, server, learned),
+            "rules": route_rules(&split, server, learned, settings),
             "final": "proxy",
             "auto_detect_interface": true,
             "default_domain_resolver": "remote"
@@ -113,7 +113,44 @@ fn push_unique(list: &mut Vec<String>, value: &str) {
     }
 }
 
-fn route_rules(split: &Split, server: &ServerNode, learned: &[String]) -> Vec<Value> {
+const VOICE_PROCESSES: &[&str] = &["Discord.exe", "DiscordPTB.exe", "DiscordCanary.exe", "Telegram.exe"];
+
+const GAME_PROCESSES: &[&str] = &[
+    "cs2.exe",
+    "VALORANT-Win64-Shipping.exe",
+    "dota2.exe",
+    "RobloxPlayerBeta.exe",
+    "FortniteClient-Win64-Shipping.exe",
+    "EscapeFromTarkov.exe",
+    "steam.exe",
+    "EpicGamesLauncher.exe",
+];
+
+pub(crate) fn game_voice_split(settings: &Settings) -> (Vec<String>, Vec<String>) {
+    if !settings.game_voice_booster || settings.mode != "tun" {
+        return (Vec::new(), Vec::new());
+    }
+    let split = split_rules(settings);
+    let claimed = |name: &str| -> bool {
+        split.direct_processes.iter().any(|item| item.eq_ignore_ascii_case(name))
+            || split.proxy_processes.iter().any(|item| item.eq_ignore_ascii_case(name))
+    };
+    let voice = VOICE_PROCESSES
+        .iter()
+        .copied()
+        .filter(|name| !claimed(name))
+        .map(str::to_string)
+        .collect();
+    let games = GAME_PROCESSES
+        .iter()
+        .copied()
+        .filter(|name| !claimed(name))
+        .map(str::to_string)
+        .collect();
+    (voice, games)
+}
+
+fn route_rules(split: &Split, server: &ServerNode, learned: &[String], settings: &Settings) -> Vec<Value> {
     let mut rules = vec![
         json!({ "action": "sniff" }),
         json!({ "protocol": "dns", "action": "hijack-dns" }),
@@ -143,6 +180,13 @@ fn route_rules(split: &Split, server: &ServerNode, learned: &[String]) -> Vec<Va
     }
     if !split.direct_processes.is_empty() {
         rules.push(json!({ "process_name": split.direct_processes, "action": "route", "outbound": "direct" }));
+    }
+    let (voice, games) = game_voice_split(settings);
+    if !voice.is_empty() {
+        rules.push(json!({ "process_name": voice, "action": "route", "outbound": "proxy" }));
+    }
+    if !games.is_empty() {
+        rules.push(json!({ "process_name": games, "action": "route", "outbound": "direct" }));
     }
     rules
 }
@@ -649,6 +693,40 @@ mod tests {
         let auto = sample_config(&reality(), &settings).unwrap();
         assert!(auto["dns"].get("strategy").is_none());
         assert_eq!(auto["inbounds"][0]["listen_port"], 10808);
+    }
+
+    #[test]
+    fn game_voice_booster_splits_tun_before_the_final_route() {
+        let mut settings = prefs("tun", false, "");
+        settings.game_voice_booster = true;
+        settings.proxy_apps = "chrome.exe".into();
+        settings.direct_apps = "Discord.exe\ncs2.exe".into();
+        let cfg = sample_config(&reality(), &settings).unwrap();
+        let rules = cfg["route"]["rules"].as_array().unwrap();
+        let text_of = |rule: &Value| rule.to_string();
+        let chrome = rules.iter().position(|rule| text_of(rule).contains("chrome.exe")).unwrap();
+        let manual = rules.iter().position(|rule| text_of(rule).contains("cs2.exe")).unwrap();
+        let voice = rules.iter().position(|rule| text_of(rule).contains("Telegram.exe")).unwrap();
+        let games = rules.iter().position(|rule| text_of(rule).contains("dota2.exe")).unwrap();
+        assert!(chrome < voice);
+        assert!(manual < voice);
+        assert!(voice < games);
+        assert_eq!(rules[voice]["outbound"], "proxy");
+        assert_eq!(rules[games]["outbound"], "direct");
+        assert!(!text_of(&rules[voice]).contains("Discord.exe"));
+        assert!(!text_of(&rules[games]).contains("cs2.exe"));
+        assert_eq!(cfg["route"]["final"], "proxy");
+
+        settings.mode = "system".into();
+        let system = sample_config(&reality(), &settings).unwrap().to_string();
+        assert!(!system.contains("Telegram.exe"));
+        assert!(!system.contains("dota2.exe"));
+
+        settings.mode = "tun".into();
+        settings.game_voice_booster = false;
+        let off = sample_config(&reality(), &settings).unwrap().to_string();
+        assert!(!off.contains("Telegram.exe"));
+        assert!(!off.contains("dota2.exe"));
     }
 
     #[test]

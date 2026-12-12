@@ -57,6 +57,7 @@ const initial: UiState = {
     overlayEnabled: false,
     overlayHotkey: "Alt+V",
     deviceHwid: "",
+    gameVoiceBooster: true,
   },
   subscriptions: [],
   servers: [],
