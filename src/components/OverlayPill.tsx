@@ -1,4 +1,4 @@
-import { useEffect, useRef, useState } from 'react';
+import { useEffect, useRef, useState, type CSSProperties } from "react";
 import { listen } from "@tauri-apps/api/event";
 import { getCurrentWindow, LogicalSize } from "@tauri-apps/api/window";
 import { AnimatePresence, motion } from "framer-motion";
@@ -23,6 +23,25 @@ type VpnTelemetry = {
 
 const pillEase = [0.22, 1, 0.36, 1] as const;
 const pillTransition = { duration: 0.25, ease: pillEase };
+const slotEase = "all 0.28s cubic-bezier(0.22, 1, 0.36, 1)";
+
+const metricStyle: CSSProperties = {
+  fontVariantNumeric: "tabular-nums",
+  whiteSpace: "nowrap",
+  minWidth: 72,
+};
+
+function revealStyle(open: boolean): CSSProperties {
+  return {
+    maxWidth: open ? 720 : 0,
+    opacity: open ? 1 : 0,
+    overflow: "hidden",
+    minWidth: 0,
+    flexShrink: 0,
+    pointerEvents: open ? "auto" : "none",
+    transition: slotEase,
+  };
+}
 
 type ChannelQuality = {
   pingMs: number | null;
@@ -104,41 +123,75 @@ export function OverlayPill() {
       return;
     }
     let frame = 0;
-    let width = 0;
-    let height = 0;
+    let currentW = 0;
+    let currentH = 0;
+    let targetW = 0;
+    let targetH = 0;
+    let sentW = 0;
+    let sentH = 0;
+    let running = false;
 
-    const commit = (nextWidth: number, nextHeight: number) => {
-      if (nextWidth <= 50 || nextHeight <= 20) return;
-      if (nextWidth === width && nextHeight === height) return;
-      width = nextWidth;
-      height = nextHeight;
-      void window_.setSize(new LogicalSize(nextWidth, nextHeight)).catch(() => {});
+    const paint = (width: number, height: number) => {
+      const nextW = Math.ceil(width);
+      const nextH = Math.ceil(height);
+      if (nextW <= 50 || nextH <= 20) return;
+      if (nextW === sentW && nextH === sentH) return;
+      sentW = nextW;
+      sentH = nextH;
+      void window_.setSize(new LogicalSize(nextW, nextH)).catch(() => {});
+    };
+
+    const step = () => {
+      const dw = targetW - currentW;
+      const dh = targetH - currentH;
+      if (Math.abs(dw) < 0.5 && Math.abs(dh) < 0.5) {
+        currentW = targetW;
+        currentH = targetH;
+        running = false;
+        paint(currentW, currentH);
+        return;
+      }
+      currentW += dw * 0.22;
+      currentH += dh * 0.22;
+      paint(currentW, currentH);
+      frame = requestAnimationFrame(step);
+    };
+
+    const aim = (contentW: number, contentH: number) => {
+      if (contentW <= 50 || contentH <= 20) return;
+      const nextW = Math.ceil(contentW) + 12;
+      const nextH = Math.ceil(contentH) + 8;
+      if (nextW === targetW && nextH === targetH) return;
+      targetW = nextW;
+      targetH = nextH;
+      if (currentW === 0 || currentH === 0) {
+        currentW = targetW;
+        currentH = targetH;
+        paint(currentW, currentH);
+        return;
+      }
+      if (!running) {
+        running = true;
+        frame = requestAnimationFrame(step);
+      }
     };
 
     const observer = new ResizeObserver((entries) => {
       const entry = entries[0];
       const box = entry?.borderBoxSize?.[0];
       const rect = box ? { width: box.inlineSize, height: box.blockSize } : node.getBoundingClientRect();
-      if (rect.width <= 50 || rect.height <= 20) return;
-      const nextWidth = Math.ceil(rect.width);
-      const nextHeight = Math.ceil(rect.height);
-      cancelAnimationFrame(frame);
-      frame = requestAnimationFrame(() => commit(nextWidth, nextHeight));
+      aim(rect.width, rect.height);
     });
 
     observer.observe(node);
-    const measure = () => {
-      const rect = node.getBoundingClientRect();
-      commit(Math.ceil(rect.width), Math.ceil(rect.height));
-    };
-    measure();
-    const later = window.setTimeout(measure, 280);
+    const rect = node.getBoundingClientRect();
+    aim(rect.width, rect.height);
     return () => {
+      running = false;
       cancelAnimationFrame(frame);
-      window.clearTimeout(later);
       observer.disconnect();
     };
-  }, [gameHud, data.connected, isHovered]);
+  }, []);
 
   useEffect(
     () => () => {
@@ -269,17 +322,9 @@ export function OverlayPill() {
         onMouseEnter={openActions}
         onMouseLeave={closeActions}
       >
-        <div className="flex h-10 items-center gap-2 whitespace-nowrap">
-          {gameHud ? (
-            <span className={`shrink-0 tabular-nums ${topMuted}`}>
-              <span>Ping {pingText}</span>
-              <span> · </span>
-              <span className={jitterHot ? spike : undefined}>Jitter {jitterText}</span>
-              <span> · </span>
-              <span className={lossHot ? spike : undefined}>Loss {lossText}</span>
-            </span>
-          ) : (
-            <>
+        <div className="flex h-10 items-center whitespace-nowrap">
+          <div className="grid">
+            <div className="col-start-1 row-start-1 flex items-center" style={revealStyle(!gameHud)}>
               <span className="flex shrink-0 items-center gap-1.5">
                 <i
                   className={`h-2 w-2 shrink-0 rounded-full ${
@@ -294,28 +339,26 @@ export function OverlayPill() {
                 />
                 <span className="shrink-0">{data.connected ? t(lang, "overlayOn") : t(lang, "overlayOff")}</span>
               </span>
-              <AnimatePresence initial={false}>
-                {data.connected ? (
-                  <motion.span
-                    key="overlay-speed"
-                    className="flex shrink-0 items-center gap-2 overflow-hidden"
-                    initial={{ width: 0, opacity: 0 }}
-                    animate={{ width: "auto", opacity: 1 }}
-                    exit={{ width: 0, opacity: 0 }}
-                    transition={pillTransition}
-                  >
-                    <span className={`shrink-0 tabular-nums ${topMuted}`}>↓ {formatRate(data.downloadSpeed)}</span>
-                    <span className={`shrink-0 tabular-nums ${topMuted}`}>↑ {formatRate(data.uploadSpeed)}</span>
-                  </motion.span>
-                ) : null}
-              </AnimatePresence>
-              <span className="flex shrink-0 items-center gap-1.5">
+              <span
+                className="flex items-center gap-2"
+                style={{ ...revealStyle(data.connected), marginLeft: data.connected ? 8 : 0 }}
+              >
+                <span className={`inline-block ${topMuted}`} style={metricStyle}>↓ {formatRate(data.downloadSpeed)}</span>
+                <span className={`inline-block ${topMuted}`} style={metricStyle}>↑ {formatRate(data.uploadSpeed)}</span>
+              </span>
+              <span className="ml-2 flex shrink-0 items-center gap-1.5">
                 <CountryFlag code={data.countryCode} compact />
                 <span className={`shrink-0 tabular-nums ${ipClass}`}>{ip}</span>
               </span>
-            </>
-          )}
+            </div>
+            <div className="col-start-1 row-start-1 flex items-center gap-2" style={revealStyle(gameHud)}>
+              <span className={`inline-block ${topMuted}`} style={metricStyle}>Ping {pingText}</span>
+              <span className={`inline-block ${jitterHot ? spike : topMuted}`} style={metricStyle}>Jitter {jitterText}</span>
+              <span className={`inline-block ${lossHot ? spike : topMuted}`} style={metricStyle}>Loss {lossText}</span>
+            </div>
+          </div>
           <button
+            style={{ marginLeft: 8 }}
             type="button"
             className={`flex h-6 w-6 shrink-0 items-center justify-center rounded-full border ${gameBtn}`}
             aria-pressed={gameHud}
