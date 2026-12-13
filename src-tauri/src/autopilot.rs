@@ -29,6 +29,8 @@ pub struct AutopilotSettings {
     pub smart_autopilot: bool,
     #[serde(default)]
     pub autopilot_auto_add: bool,
+    #[serde(default = "default_true")]
+    pub autopilot_offline_detect: bool,
     #[serde(default)]
     pub learned_proxy_domains: Vec<String>,
 }
@@ -38,6 +40,7 @@ impl Default for AutopilotSettings {
         Self {
             smart_autopilot: true,
             autopilot_auto_add: false,
+            autopilot_offline_detect: true,
             learned_proxy_domains: Vec::new(),
         }
     }
@@ -60,6 +63,7 @@ pub struct Autopilot {
 #[serde(rename_all = "camelCase")]
 pub struct DetectPayload {
     pub domain: String,
+    pub offline: bool,
 }
 
 #[derive(Debug, Clone, Serialize)]
@@ -67,6 +71,7 @@ pub struct DetectPayload {
 pub struct HealedPayload {
     pub domain: String,
     pub auto: bool,
+    pub offline: bool,
 }
 
 pub enum Observation {
@@ -261,7 +266,7 @@ pub fn root_domain(host: &str) -> Option<String> {
     }
 }
 
-fn is_system_domain(host: &str) -> bool {
+pub fn is_system_domain(host: &str) -> bool {
     const SYSTEM_SUFFIXES: &[&str] = &[
         "windows.com",
         "microsoft.com",
@@ -273,6 +278,16 @@ fn is_system_domain(host: &str) -> bool {
         "office365.com",
         "azureedge.net",
         "digicert.com",
+        "yandex.ru",
+        "yandex.net",
+        "yandex.com",
+        "ya.ru",
+        "yandexcloud.net",
+        "vk.com",
+        "vk.ru",
+        "userapi.com",
+        "vk-cdn.net",
+        "vkuser.net",
         "localhost",
         "local",
         "lan",
@@ -358,23 +373,42 @@ fn host_from_candidate(token: &str) -> Option<String> {
     Some(host.to_string())
 }
 
-pub fn emit_detect(app: &AppHandle, domain: &str) {
+pub fn emit_detect(app: &AppHandle, domain: &str, offline: bool) {
     let _ = app.emit(
         "autopilot-detect",
         DetectPayload {
             domain: domain.to_string(),
+            offline,
         },
     );
 }
 
-pub fn emit_healed(app: &AppHandle, domain: &str, auto: bool) {
+pub fn emit_healed(app: &AppHandle, domain: &str, auto: bool, offline: bool) {
     let _ = app.emit(
         "autopilot-healed",
         HealedPayload {
             domain: domain.to_string(),
             auto,
+            offline,
         },
     );
+}
+
+pub fn note_notified(autopilot: &Autopilot, domain: &str) {
+    let Some(root) = root_domain(domain) else {
+        return;
+    };
+    let mut guard = lock(&autopilot.inner);
+    let now = Instant::now();
+    prune_window(&mut guard.recently_notified, now);
+    if guard
+        .recently_notified
+        .iter()
+        .any(|(item, _)| item.eq_ignore_ascii_case(&root))
+    {
+        return;
+    }
+    guard.recently_notified.push_back((root, now));
 }
 
 #[cfg(test)]
@@ -421,6 +455,7 @@ mod tests {
         autopilot.apply(AutopilotSettings {
             smart_autopilot: true,
             autopilot_auto_add: true,
+            autopilot_offline_detect: true,
             learned_proxy_domains: Vec::new(),
         });
         let line = "outbound/direct: connection reset by peer www.youtube.com:443";

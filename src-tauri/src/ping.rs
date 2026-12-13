@@ -10,7 +10,7 @@ use crate::models::{ServerNode, ServerSpec};
 const CREATE_NO_WINDOW: u32 = 0x08000000;
 
 const URL_TIMEOUT: Duration = Duration::from_millis(4500);
-const TCP_TIMEOUT: Duration = Duration::from_millis(2500);
+const TCP_TIMEOUT: Duration = Duration::from_millis(3000);
 const TCP_PROBE_TIMEOUT: Duration = Duration::from_millis(800);
 const TCP_FAKE_LATENCY: u128 = 6;
 

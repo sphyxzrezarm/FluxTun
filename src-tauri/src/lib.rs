@@ -91,6 +91,7 @@ pub fn run() {
                 });
             }
             commands::spawn_subscription_refresh(app.handle().clone());
+            autopilot_commands::spawn_offline_detect(app.handle().clone());
             if commands::prepare_auto_connect(app.handle()) {
                 let handle = app.handle().clone();
                 tauri::async_runtime::spawn(async move {

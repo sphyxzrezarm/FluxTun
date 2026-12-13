@@ -374,12 +374,15 @@ function ServerRow({
 
 function PingBadge({ server, onPing, pingLabel }: { server: ServerView; onPing: () => void; pingLabel: string }) {
   const busy = useApp((store) => store.pingingIds.includes(server.id));
+  const live = server.pingMs != null && server.pingMs > 0;
   return (
-    <button className={`ping ${busy ? "none" : pingTone(server.pingMs)}`} onClick={onPing} title={pingLabel}>
-      {busy && !(server.pingMs != null && server.pingMs > 0) ? (
+    <button className={`ping ${busy && !live ? "none" : pingTone(server.pingMs)}`} onClick={onPing} title={pingLabel}>
+      {busy && !live ? (
         <i className="ping-spinner" />
-      ) : server.pingMs != null && server.pingMs > 0 ? (
+      ) : live ? (
         formatPing(server.pingMs)
+      ) : server.pingMs == null ? (
+        "—"
       ) : (
         <X className="ping-x h-3.5 w-3.5 shrink-0" aria-label="timeout" />
       )}

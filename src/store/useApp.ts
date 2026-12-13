@@ -125,7 +125,8 @@ function language(): Language {
 }
 
 let releaseChannelTicket = 0;
-const PING_POOL = 6;
+const PING_POOL = 5;
+const STARTUP_PING_TRIES = 2;
 
 function playableIds(servers: ServerView[]): string[] {
   return servers.filter((server) => !server.info && !server.isDivider).map((server) => server.id);
@@ -134,36 +135,66 @@ function playableIds(servers: ServerView[]): string[] {
 function carryPings(previous: ServerView[], next: ServerView[]): ServerView[] {
   const saved = new Map(previous.map((server) => [server.id, server.pingMs]));
   return next.map((server) => {
-    if (server.pingMs != null) return server;
+    if (server.pingMs != null && server.pingMs > 0) return server;
     const prior = saved.get(server.id);
-    if (prior == null) return server;
-    return { ...server, pingMs: prior };
+    if (prior != null && prior > 0) return { ...server, pingMs: prior };
+    if (server.pingMs != null) return server;
+    return server;
   });
 }
 
-async function runPingPool(ids: string[], setState: (partial: Partial<AppStore> | ((store: AppStore) => Partial<AppStore>)) => void) {
+function sleep(ms: number) {
+  return new Promise<void>((resolve) => {
+    window.setTimeout(resolve, ms);
+  });
+}
+
+async function measureServerPing(id: string, tries: number): Promise<number | null> {
+  for (let attempt = 0; attempt < tries; attempt += 1) {
+    try {
+      const next = await api.pingServer(id);
+      const measured = next.servers.find((server) => server.id === id)?.pingMs;
+      if (measured != null && measured > 0) return measured;
+    } catch {
+    }
+    if (attempt + 1 < tries) await sleep(250);
+  }
+  return null;
+}
+
+async function runPingPool(
+  ids: string[],
+  setState: (partial: Partial<AppStore> | ((store: AppStore) => Partial<AppStore>)) => void,
+  options?: { soft?: boolean; tries?: number },
+) {
   if (ids.length === 0) return;
+  const soft = Boolean(options?.soft);
+  const tries = options?.tries ?? 1;
   setState({ pinging: true, pingingIds: ids });
   let cursor = 0;
   const worker = async () => {
     while (cursor < ids.length) {
       const id = ids[cursor];
       cursor += 1;
-      let pingMs = 0;
-      try {
-        const next = await api.pingServer(id);
-        const measured = next.servers.find((server) => server.id === id)?.pingMs;
-        pingMs = measured != null && measured > 0 ? measured : 0;
-      } catch {
-        pingMs = 0;
-      }
-      setState((store) => ({
-        pingingIds: store.pingingIds.filter((item) => item !== id),
-        state: {
-          ...store.state,
-          servers: store.state.servers.map((server) => (server.id === id ? { ...server, pingMs } : server)),
-        },
-      }));
+      const measured = await measureServerPing(id, tries);
+      setState((store) => {
+        const prior = store.state.servers.find((server) => server.id === id)?.pingMs;
+        let pingMs: number | null;
+        if (measured != null && measured > 0) {
+          pingMs = measured;
+        } else if (soft && prior != null && prior > 0) {
+          pingMs = prior;
+        } else {
+          pingMs = 0;
+        }
+        return {
+          pingingIds: store.pingingIds.filter((item) => item !== id),
+          state: {
+            ...store.state,
+            servers: store.state.servers.map((server) => (server.id === id ? { ...server, pingMs } : server)),
+          },
+        };
+      });
     }
   };
   const width = Math.min(PING_POOL, ids.length);
@@ -286,7 +317,11 @@ export const useApp = create<AppStore>((set, get) => ({
         pingingIds: store.pingingIds.filter((id) => id !== serverId),
         state: {
           ...store.state,
-          servers: store.state.servers.map((server) => (server.id === serverId ? { ...server, pingMs } : server)),
+          servers: store.state.servers.map((server) => {
+            if (server.id !== serverId) return server;
+            if (pingMs != null && pingMs > 0) return { ...server, pingMs };
+            return server;
+          }),
         },
       }));
     }));
@@ -401,15 +436,23 @@ export const useApp = create<AppStore>((set, get) => ({
       } catch {
       }
     }
-    await runPingPool(playableIds(get().state.servers), set);
+    await runPingPool(playableIds(get().state.servers), set, { soft: true, tries: STARTUP_PING_TRIES });
   },
   pingAll: async () => {
-    await runPingPool(playableIds(get().state.servers), set);
+    await runPingPool(playableIds(get().state.servers), set, { tries: STARTUP_PING_TRIES });
   },
   pingOne: (id) => guard(async () => {
     set((store) => ({ pingingIds: store.pingingIds.includes(id) ? store.pingingIds : [...store.pingingIds, id] }));
     try {
-      await api.pingServer(id);
+      const measured = await measureServerPing(id, STARTUP_PING_TRIES);
+      set((store) => ({
+        state: {
+          ...store.state,
+          servers: store.state.servers.map((server) =>
+            server.id === id ? { ...server, pingMs: measured != null && measured > 0 ? measured : 0 } : server,
+          ),
+        },
+      }));
     } finally {
       set((store) => ({ pingingIds: store.pingingIds.filter((item) => item !== id) }));
     }

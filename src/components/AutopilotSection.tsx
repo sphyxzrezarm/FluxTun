@@ -8,6 +8,7 @@ import { useApp } from "../store/useApp";
 interface AutopilotState {
   smartAutopilot: boolean;
   autopilotAutoAdd: boolean;
+  autopilotOfflineDetect: boolean;
   learnedProxyDomains: string[];
 }
 
@@ -17,6 +18,7 @@ export function AutopilotSection() {
   const [state, setState] = useState<AutopilotState>({
     smartAutopilot: true,
     autopilotAutoAdd: false,
+    autopilotOfflineDetect: true,
     learnedProxyDomains: [],
   });
   const [loading, setLoading] = useState(true);
@@ -45,6 +47,7 @@ export function AutopilotSection() {
       const snapshot = await invoke<AutopilotState>("autopilot_set", {
         smartAutopilot: merged.smartAutopilot,
         autopilotAutoAdd: merged.autopilotAutoAdd,
+        autopilotOfflineDetect: merged.autopilotOfflineDetect,
       });
       if (snapshot) setState(snapshot);
     } catch (err) {
@@ -86,6 +89,11 @@ export function AutopilotSection() {
           label={t(lang, "autopilotAutoAdd")}
           on={state.autopilotAutoAdd}
           onChange={(value) => void patch({ autopilotAutoAdd: value })}
+        />
+        <Switch
+          label={t(lang, "autopilotOfflineDetect")}
+          on={state.autopilotOfflineDetect}
+          onChange={(value) => void patch({ autopilotOfflineDetect: value })}
         />
       </div>
       <div className="autopilot-learned">

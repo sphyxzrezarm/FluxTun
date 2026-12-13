@@ -23,7 +23,7 @@ type VpnTelemetry = {
 
 const pillEase = [0.22, 1, 0.36, 1] as const;
 const pillTransition = { duration: 0.25, ease: pillEase };
-const slotEase = "all 0.2s cubic-bezier(0.22, 1, 0.36, 1)";
+const slotEase = "opacity 0.18s cubic-bezier(0.22, 1, 0.36, 1), transform 0.18s cubic-bezier(0.22, 1, 0.36, 1)";
 
 const metricStyle: CSSProperties = {
   fontVariantNumeric: "tabular-nums",
@@ -31,14 +31,26 @@ const metricStyle: CSSProperties = {
   minWidth: 72,
 };
 
+const gameSlot: CSSProperties = {
+  fontVariantNumeric: "tabular-nums",
+  whiteSpace: "nowrap",
+  display: "inline-block",
+};
+
+const gameHudStyle: CSSProperties = {
+  minWidth: 196,
+  fontVariantNumeric: "tabular-nums",
+  whiteSpace: "nowrap",
+};
+
 function revealStyle(open: boolean): CSSProperties {
   return {
-    maxWidth: open ? 720 : 0,
     opacity: open ? 1 : 0,
-    overflow: "hidden",
-    minWidth: 0,
-    flexShrink: 0,
+    transform: open ? "translateX(0)" : "translateX(6px)",
+    visibility: open ? "visible" : "hidden",
     pointerEvents: open ? "auto" : "none",
+    position: open ? "relative" : "absolute",
+    inset: open ? undefined : 0,
     transition: slotEase,
   };
 }
@@ -141,56 +153,34 @@ export function OverlayPill() {
       void window_.setSize(new LogicalSize(nextW, nextH)).catch(() => {});
     };
 
-    let shrinkFromW = 0;
-    let shrinkFromH = 0;
-    let shrinkStart = 0;
-
     const settle = () => {
       currentW = targetW;
       currentH = targetH;
       running = false;
-      shrinkStart = 0;
       paint(currentW, currentH);
     };
 
-    const step = (now: number) => {
-      if (targetW > currentW + 0.5) currentW = targetW;
-      if (targetH > currentH + 0.5) currentH = targetH;
-      const t = shrinkStart ? Math.min(1, (now - shrinkStart) / 200) : 1;
-      const ease = 1 - (1 - t) ** 3;
-      if (targetW < currentW) currentW = shrinkFromW + (targetW - shrinkFromW) * ease;
-      if (targetH < currentH) currentH = shrinkFromH + (targetH - shrinkFromH) * ease;
-      paint(currentW, currentH);
-      if (t < 1) {
-        frame = requestAnimationFrame(step);
+    const step = () => {
+      const dw = targetW - currentW;
+      const dh = targetH - currentH;
+      if (Math.abs(dw) < 0.5 && Math.abs(dh) < 0.5) {
+        settle();
         return;
       }
-      settle();
+      currentW += dw * 0.48;
+      currentH += dh * 0.48;
+      paint(currentW, currentH);
+      frame = requestAnimationFrame(step);
     };
 
     const aim = (contentW: number, contentH: number) => {
       if (contentW <= 50 || contentH <= 20) return;
-      const nextW = Math.ceil(contentW) + 12;
-      const nextH = Math.ceil(contentH) + 8;
+      const nextW = Math.ceil(contentW) + 10;
+      const nextH = Math.ceil(contentH) + 10;
       if (nextW === targetW && nextH === targetH) return;
-      const expand = currentW === 0 || nextW > currentW + 0.5 || nextH > currentH + 0.5;
       targetW = nextW;
       targetH = nextH;
-      if (expand) {
-        currentW = Math.max(currentW, targetW);
-        currentH = Math.max(currentH, targetH);
-        paint(currentW, currentH);
-        if (currentW <= targetW + 0.5 && currentH <= targetH + 0.5) {
-          running = false;
-          shrinkStart = 0;
-          cancelAnimationFrame(frame);
-          return;
-        }
-      }
       if (!running) {
-        shrinkFromW = currentW;
-        shrinkFromH = currentH;
-        shrinkStart = performance.now();
         running = true;
         frame = requestAnimationFrame(step);
       }
@@ -343,7 +333,7 @@ export function OverlayPill() {
         onMouseLeave={closeActions}
       >
         <div className="flex h-10 items-center whitespace-nowrap">
-          <div className="grid">
+          <div className="relative grid">
             <div className="col-start-1 row-start-1 flex items-center" style={revealStyle(!gameHud)}>
               <span className="flex shrink-0 items-center gap-1.5">
                 <i
@@ -361,7 +351,7 @@ export function OverlayPill() {
               </span>
               <span
                 className="flex items-center gap-2"
-                style={{ ...revealStyle(data.connected), marginLeft: data.connected ? 8 : 0 }}
+                style={{ ...revealStyle(data.connected), marginLeft: data.connected ? 8 : 0, position: "relative" }}
               >
                 <span className={`inline-block ${topMuted}`} style={metricStyle}>↓ {formatRate(data.downloadSpeed)}</span>
                 <span className={`inline-block ${topMuted}`} style={metricStyle}>↑ {formatRate(data.uploadSpeed)}</span>
@@ -371,10 +361,10 @@ export function OverlayPill() {
                 <span className={`shrink-0 tabular-nums ${ipClass}`}>{ip}</span>
               </span>
             </div>
-            <div className="col-start-1 row-start-1 flex items-center gap-2" style={revealStyle(gameHud)}>
-              <span className={`inline-block ${topMuted}`} style={metricStyle}>Ping {pingText}</span>
-              <span className={`inline-block ${jitterHot ? spike : topMuted}`} style={metricStyle}>Jitter {jitterText}</span>
-              <span className={`inline-block ${lossHot ? spike : topMuted}`} style={metricStyle}>Loss {lossText}</span>
+            <div className="col-start-1 row-start-1 flex items-center gap-2" style={{ ...revealStyle(gameHud), ...gameHudStyle }}>
+              <span className={`inline-block ${topMuted}`} style={{ ...gameSlot, minWidth: 62 }}>Ping {pingText}</span>
+              <span className={`inline-block ${jitterHot ? spike : topMuted}`} style={{ ...gameSlot, minWidth: 72 }}>Jitter {jitterText}</span>
+              <span className={`inline-block ${lossHot ? spike : topMuted}`} style={{ ...gameSlot, minWidth: 58 }}>Loss {lossText}</span>
             </div>
           </div>
           <button

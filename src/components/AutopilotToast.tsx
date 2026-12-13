@@ -7,6 +7,7 @@ import { useApp } from "../store/useApp";
 interface Detect {
   id: string;
   domain: string;
+  offline: boolean;
 }
 
 function withDomain(template: string, domain: string) {
@@ -15,6 +16,7 @@ function withDomain(template: string, domain: string) {
 
 export function AutopilotToast() {
   const lang = useApp((store) => store.state.settings.language);
+  const connect = useApp((store) => store.connect);
   const [queue, setQueue] = useState<Detect[]>([]);
   const [healed, setHealed] = useState<{ id: string; domain: string } | null>(null);
   const current = queue[0];
@@ -22,18 +24,25 @@ export function AutopilotToast() {
   useEffect(() => {
     let active = true;
     const unlisten: Array<() => void> = [];
-    void onEvent<{ domain: string }>("autopilot-detect", (payload) => {
+    void onEvent<{ domain: string; offline?: boolean }>("autopilot-detect", (payload) => {
       if (!active || !payload?.domain) return;
       setQueue((prev) =>
         prev.some((item) => item.domain === payload.domain)
           ? prev
-          : [...prev, { id: `${Date.now()}-${payload.domain}`, domain: payload.domain }],
+          : [
+              ...prev,
+              {
+                id: `${Date.now()}-${payload.domain}`,
+                domain: payload.domain,
+                offline: Boolean(payload.offline),
+              },
+            ],
       );
     }).then((off) => {
       if (active) unlisten.push(off);
       else off();
     });
-    void onEvent<{ domain: string; auto?: boolean }>("autopilot-healed", (payload) => {
+    void onEvent<{ domain: string; auto?: boolean; offline?: boolean }>("autopilot-healed", (payload) => {
       if (!active || !payload?.domain) return;
       setHealed({ id: `${Date.now()}-${payload.domain}`, domain: payload.domain });
     }).then((off) => {
@@ -52,9 +61,10 @@ export function AutopilotToast() {
     return () => window.clearTimeout(timer);
   }, [healed]);
 
-  async function accept(domain: string) {
+  async function accept(domain: string, enableVpn: boolean) {
     try {
       await invoke("autopilot_accept_domain", { domain });
+      if (enableVpn) await connect();
     } finally {
       setQueue((prev) => prev.filter((item) => item.domain !== domain));
     }
@@ -63,6 +73,13 @@ export function AutopilotToast() {
   function dismiss(domain: string) {
     setQueue((prev) => prev.filter((item) => item.domain !== domain));
   }
+
+  const detectText = current
+    ? withDomain(
+        t(lang, current.offline ? "autopilotOfflineDetectToast" : "autopilotDetect"),
+        current.domain,
+      )
+    : "";
 
   return (
     <div className="autopilot-toast-wrap" aria-live="polite">
@@ -78,23 +95,51 @@ export function AutopilotToast() {
           >
             <div className="autopilot-toast-body">
               <span className="autopilot-toast-dot" aria-hidden />
-              <span className="autopilot-toast-text">{withDomain(t(lang, "autopilotDetect"), current.domain)}</span>
+              <span className="autopilot-toast-text">{detectText}</span>
             </div>
             <div className="autopilot-toast-actions">
-              <button
-                type="button"
-                className="glass-prominent autopilot-toast-accept"
-                onClick={() => void accept(current.domain)}
-              >
-                {t(lang, "autopilotRoute")}
-              </button>
-              <button
-                type="button"
-                className="glass-pill autopilot-toast-dismiss"
-                onClick={() => dismiss(current.domain)}
-              >
-                {t(lang, "autopilotDismiss")}
-              </button>
+              {current.offline ? (
+                <>
+                  <button
+                    type="button"
+                    className="glass-prominent autopilot-toast-accept"
+                    onClick={() => void accept(current.domain, true)}
+                  >
+                    {t(lang, "autopilotAddAndConnect")}
+                  </button>
+                  <button
+                    type="button"
+                    className="glass-pill autopilot-toast-dismiss"
+                    onClick={() => void accept(current.domain, false)}
+                  >
+                    {t(lang, "autopilotAddOnly")}
+                  </button>
+                  <button
+                    type="button"
+                    className="glass-pill autopilot-toast-dismiss"
+                    onClick={() => dismiss(current.domain)}
+                  >
+                    {t(lang, "autopilotDismiss")}
+                  </button>
+                </>
+              ) : (
+                <>
+                  <button
+                    type="button"
+                    className="glass-prominent autopilot-toast-accept"
+                    onClick={() => void accept(current.domain, false)}
+                  >
+                    {t(lang, "autopilotRoute")}
+                  </button>
+                  <button
+                    type="button"
+                    className="glass-pill autopilot-toast-dismiss"
+                    onClick={() => dismiss(current.domain)}
+                  >
+                    {t(lang, "autopilotDismiss")}
+                  </button>
+                </>
+              )}
             </div>
           </motion.div>
         )}

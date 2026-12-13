@@ -118,6 +118,8 @@ export function HomeView() {
                     <i className="ping-spinner" />
                   ) : server.pingMs != null && server.pingMs > 0 ? (
                     formatPing(server.pingMs)
+                  ) : server.pingMs == null ? (
+                    "—"
                   ) : (
                     <X className="ping-x h-3.5 w-3.5 shrink-0" aria-label="timeout" />
                   )}
@@ -287,7 +289,15 @@ function QuickRow({
         <span className="block truncate text-xs" style={{ color: "var(--muted)" }}>{server.label}</span>
       </span>
       <span className={`ping ${busy ? "none" : pingTone(server.pingMs)}`}>
-        {busy && !(server.pingMs != null && server.pingMs > 0) ? <i className="ping-spinner" /> : server.pingMs != null && server.pingMs > 0 ? formatPing(server.pingMs) : <X className="ping-x h-3.5 w-3.5 shrink-0" aria-label="timeout" />}
+        {busy && !(server.pingMs != null && server.pingMs > 0) ? (
+          <i className="ping-spinner" />
+        ) : server.pingMs != null && server.pingMs > 0 ? (
+          formatPing(server.pingMs)
+        ) : server.pingMs == null ? (
+          "—"
+        ) : (
+          <X className="ping-x h-3.5 w-3.5 shrink-0" aria-label="timeout" />
+        )}
       </span>
     </button>
   );
