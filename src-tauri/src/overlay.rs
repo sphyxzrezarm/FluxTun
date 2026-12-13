@@ -1,7 +1,7 @@
-use std::sync::atomic::{AtomicBool, AtomicU32, Ordering};
+use std::sync::atomic::{AtomicBool, AtomicU32, AtomicU64, Ordering};
 use std::sync::{mpsc, Mutex};
 use std::thread;
-use std::time::{Duration, Instant};
+use std::time::{Duration, Instant, SystemTime};
 
 use serde::Serialize;
 use tauri::{AppHandle, Emitter, Manager};
@@ -32,6 +32,7 @@ static HOOK_THREAD: AtomicU32 = AtomicU32::new(0);
 static LATCHED_VK: AtomicU32 = AtomicU32::new(0);
 static MOD_STATE: AtomicU32 = AtomicU32::new(0);
 static RECORDING: AtomicBool = AtomicBool::new(false);
+static LAST_TOGGLE_MS: AtomicU64 = AtomicU64::new(0);
 static LOOKUP: AtomicBool = AtomicBool::new(false);
 static EXIT: Mutex<ExitCache> = Mutex::new(ExitCache { ip: String::new(), code: String::new(), at: None });
 
@@ -486,9 +487,8 @@ struct KbdLlHook {
 #[cfg(windows)]
 static HOTKEY_APP: Mutex<Option<AppHandle>> = Mutex::new(None);
 
-#[cfg(windows)]
-fn toggle(app: &AppHandle) {
-    if RECORDING.load(Ordering::Acquire) {
+pub(crate) fn toggle(app: &AppHandle) {
+    if RECORDING.load(Ordering::Acquire) || !toggle_gate() {
         return;
     }
     let visible = {
@@ -499,6 +499,15 @@ fn toggle(app: &AppHandle) {
     if commands::set_overlay_visible(app.clone(), visible).is_ok() {
         commands::push_core_log(app, format!("[Hotkey] Toggled overlay: visible = {visible}"));
     }
+}
+
+fn toggle_gate() -> bool {
+    let now = SystemTime::now().duration_since(SystemTime::UNIX_EPOCH).map(|value| value.as_millis() as u64).unwrap_or(0);
+    let previous = LAST_TOGGLE_MS.load(Ordering::Acquire);
+    if now.saturating_sub(previous) < 250 {
+        return false;
+    }
+    LAST_TOGGLE_MS.compare_exchange(previous, now, Ordering::AcqRel, Ordering::Acquire).is_ok()
 }
 
 #[cfg(windows)]

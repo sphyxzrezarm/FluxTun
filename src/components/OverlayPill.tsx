@@ -127,13 +127,18 @@ export function OverlayPill() {
     });
 
     observer.observe(node);
-    const rect = node.getBoundingClientRect();
-    commit(Math.ceil(rect.width), Math.ceil(rect.height));
+    const measure = () => {
+      const rect = node.getBoundingClientRect();
+      commit(Math.ceil(rect.width), Math.ceil(rect.height));
+    };
+    measure();
+    const later = window.setTimeout(measure, 280);
     return () => {
       cancelAnimationFrame(frame);
+      window.clearTimeout(later);
       observer.disconnect();
     };
-  }, [gameHud]);
+  }, [gameHud, data.connected, isHovered]);
 
   useEffect(
     () => () => {
@@ -289,8 +294,21 @@ export function OverlayPill() {
                 />
                 <span className="shrink-0">{data.connected ? t(lang, "overlayOn") : t(lang, "overlayOff")}</span>
               </span>
-              <span className={`shrink-0 tabular-nums ${topMuted}`}>↓ {formatRate(data.downloadSpeed)}</span>
-              <span className={`shrink-0 tabular-nums ${topMuted}`}>↑ {formatRate(data.uploadSpeed)}</span>
+              <AnimatePresence initial={false}>
+                {data.connected ? (
+                  <motion.span
+                    key="overlay-speed"
+                    className="flex shrink-0 items-center gap-2 overflow-hidden"
+                    initial={{ width: 0, opacity: 0 }}
+                    animate={{ width: "auto", opacity: 1 }}
+                    exit={{ width: 0, opacity: 0 }}
+                    transition={pillTransition}
+                  >
+                    <span className={`shrink-0 tabular-nums ${topMuted}`}>↓ {formatRate(data.downloadSpeed)}</span>
+                    <span className={`shrink-0 tabular-nums ${topMuted}`}>↑ {formatRate(data.uploadSpeed)}</span>
+                  </motion.span>
+                ) : null}
+              </AnimatePresence>
               <span className="flex shrink-0 items-center gap-1.5">
                 <CountryFlag code={data.countryCode} compact />
                 <span className={`shrink-0 tabular-nums ${ipClass}`}>{ip}</span>

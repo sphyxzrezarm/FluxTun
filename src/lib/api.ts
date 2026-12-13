@@ -239,6 +239,12 @@ async function mockInvoke<T>(command: string, args?: Record<string, unknown>): P
       publish();
       return undefined as T;
     }
+    case "toggle_overlay": {
+      mock.settings.overlayEnabled = !mock.settings.overlayEnabled;
+      emit("overlay-visibility-changed", mock.settings.overlayEnabled);
+      publish();
+      return undefined as T;
+    }
     case "check_update":
       return {
         currentVersion: mock.appVersion,

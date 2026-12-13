@@ -26,7 +26,7 @@ function writeStoredSubscriptionAutoUpdate(value: boolean): void {
   try {
     window.localStorage.setItem(SUBSCRIPTION_STORAGE_KEY, String(value));
   } catch {
-    /* config.json still keeps the choice */
+    return;
   }
 }
 
@@ -110,6 +110,7 @@ interface AppStore {
   importText: (text: string) => Promise<void>;
   importConfiguration: (payload: ImportConfigurationPayload) => Promise<boolean>;
   refreshSubscription: (id: string) => Promise<void>;
+  syncOnLaunch: () => Promise<void>;
   pingAll: () => Promise<void>;
   pingOne: (id: string) => Promise<void>;
   patchSettings: (patch: SettingsPatch) => Promise<void>;
@@ -332,6 +333,36 @@ export const useApp = create<AppStore>((set, get) => ({
       toastImport(result);
     }
   }),
+  syncOnLaunch: async () => {
+    if (get().state.settings.subscriptionAutoUpdate !== false) {
+      for (const id of get().state.subscriptions.map((item) => item.id)) {
+        try {
+          await api.refreshSubscription(id);
+        } catch {
+        }
+      }
+      try {
+        const fresh = await api.getState();
+        set((store) => ({
+          state: {
+            ...store.state,
+            subscriptions: fresh.subscriptions,
+            servers: fresh.servers,
+          },
+        }));
+      } catch {
+      }
+    }
+    const serverIds = get().state.servers.filter((server) => !server.info && !server.isDivider).map((server) => server.id);
+    if (serverIds.length === 0) return;
+    set({ pinging: true, pingingIds: serverIds });
+    try {
+      await api.pingAll();
+    } catch {
+    } finally {
+      set({ pinging: false, pingingIds: [] });
+    }
+  },
   pingAll: () => guard(async () => {
     const ids = get().state.servers.filter((server) => !server.info && !server.isDivider).map((server) => server.id);
     set({ pinging: true, pingingIds: ids });

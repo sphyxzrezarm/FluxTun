@@ -1416,6 +1416,7 @@ pub fn bind(builder: tauri::Builder<tauri::Wry>) -> tauri::Builder<tauri::Wry> {
         relaunch_admin,
         open_external,
         set_overlay_visible,
+        toggle_overlay,
         set_hotkey_recording,
         validate_app_executable,
         list_running_executables,
@@ -1459,6 +1460,11 @@ fn kill_conflicting_apps(process_names: Vec<String>) -> Result<(), String> {
 #[tauri::command]
 fn set_hotkey_recording(recording: bool) {
     crate::overlay::set_recording(recording);
+}
+
+#[tauri::command]
+fn toggle_overlay(app: AppHandle) {
+    crate::overlay::toggle(&app);
 }
 
 #[tauri::command]

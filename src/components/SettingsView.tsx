@@ -382,6 +382,7 @@ function OverlayHotkey({ value, lang, onSave }: { value: string; lang: Language;
     <button
       type="button"
       className="search w-full text-left"
+      {...(listening ? { "data-overlay-hotkey-recording": "true" } : {})}
       onClick={() => {
         void invoke("set_hotkey_recording", { recording: true });
         setListening(true);

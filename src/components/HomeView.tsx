@@ -78,11 +78,6 @@ export function HomeView() {
             <div className="text-[12.5px] leading-[1.35] tracking-[-0.005em]" style={{ color: "var(--muted)", opacity: 0.85 }}>
               {status === "connected" ? t(lang, "tapToDisconnect") : t(lang, "tapToConnect")}
             </div>
-            {state.settings.gameVoiceBooster && state.settings.mode === "tun" ? (
-              <div className="text-[12px] leading-[1.35] tracking-[-0.005em]" style={{ color: "var(--muted)" }}>
-                {t(lang, "gameVoiceStatus")}
-              </div>
-            ) : null}
           </div>
         </div>
         <div className="server-stack h-full flex flex-col justify-between">
@@ -249,14 +244,13 @@ function quickPick(servers: ServerView[]): ServerView[] {
     seen.add(key);
     unique.push(item);
   }
-  const byPing = (left: ServerView, right: ServerView) => {
-    const leftLive = (left.pingMs ?? 0) > 0;
-    const rightLive = (right.pingMs ?? 0) > 0;
-    if (leftLive !== rightLive) return leftLive ? -1 : 1;
-    if (leftLive && rightLive) return (left.pingMs ?? 0) - (right.pingMs ?? 0);
-    return 0;
-  };
-  return unique.sort(byPing).slice(0, 4);
+  const live = unique
+    .filter((item) => (item.pingMs ?? 0) > 0)
+    .sort((left, right) => (left.pingMs ?? 0) - (right.pingMs ?? 0));
+  if (live.length > 0) return live.slice(0, 4);
+  const pending = unique.filter((item) => item.pingMs == null);
+  if (pending.length > 0) return pending.slice(0, 4);
+  return unique.slice(0, 4);
 }
 
 function QuickRow({
