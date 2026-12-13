@@ -113,8 +113,14 @@ export function HomeView() {
             </span>
             <span className="ml-auto flex shrink-0 items-center gap-2.5">
               {server ? (
-                <span className={`ping ${pingTone(server.pingMs)}`}>
-                  {server.pingMs == null ? "—" : server.pingMs <= 0 ? <X className="ping-x h-3.5 w-3.5 shrink-0" aria-label="timeout" /> : formatPing(server.pingMs)}
+                <span className={`ping ${pingingIds.includes(server.id) && !(server.pingMs != null && server.pingMs > 0) ? "none" : pingTone(server.pingMs)}`}>
+                  {pingingIds.includes(server.id) && !(server.pingMs != null && server.pingMs > 0) ? (
+                    <i className="ping-spinner" />
+                  ) : server.pingMs != null && server.pingMs > 0 ? (
+                    formatPing(server.pingMs)
+                  ) : (
+                    <X className="ping-x h-3.5 w-3.5 shrink-0" aria-label="timeout" />
+                  )}
                 </span>
               ) : null}
               <ChevronRight className="chevron h-4 w-4 text-white/50 transition-transform group-hover:translate-x-0.5" />
@@ -281,7 +287,7 @@ function QuickRow({
         <span className="block truncate text-xs" style={{ color: "var(--muted)" }}>{server.label}</span>
       </span>
       <span className={`ping ${busy ? "none" : pingTone(server.pingMs)}`}>
-        {busy ? <i className="ping-spinner" /> : server.pingMs == null ? "—" : server.pingMs <= 0 ? <X className="ping-x h-3.5 w-3.5 shrink-0" aria-label="timeout" /> : formatPing(server.pingMs)}
+        {busy && !(server.pingMs != null && server.pingMs > 0) ? <i className="ping-spinner" /> : server.pingMs != null && server.pingMs > 0 ? formatPing(server.pingMs) : <X className="ping-x h-3.5 w-3.5 shrink-0" aria-label="timeout" />}
       </span>
     </button>
   );

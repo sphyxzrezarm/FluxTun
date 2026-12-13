@@ -23,7 +23,7 @@ type VpnTelemetry = {
 
 const pillEase = [0.22, 1, 0.36, 1] as const;
 const pillTransition = { duration: 0.25, ease: pillEase };
-const slotEase = "all 0.28s cubic-bezier(0.22, 1, 0.36, 1)";
+const slotEase = "all 0.2s cubic-bezier(0.22, 1, 0.36, 1)";
 
 const metricStyle: CSSProperties = {
   fontVariantNumeric: "tabular-nums",
@@ -141,20 +141,31 @@ export function OverlayPill() {
       void window_.setSize(new LogicalSize(nextW, nextH)).catch(() => {});
     };
 
-    const step = () => {
-      const dw = targetW - currentW;
-      const dh = targetH - currentH;
-      if (Math.abs(dw) < 0.5 && Math.abs(dh) < 0.5) {
-        currentW = targetW;
-        currentH = targetH;
-        running = false;
-        paint(currentW, currentH);
+    let shrinkFromW = 0;
+    let shrinkFromH = 0;
+    let shrinkStart = 0;
+
+    const settle = () => {
+      currentW = targetW;
+      currentH = targetH;
+      running = false;
+      shrinkStart = 0;
+      paint(currentW, currentH);
+    };
+
+    const step = (now: number) => {
+      if (targetW > currentW + 0.5) currentW = targetW;
+      if (targetH > currentH + 0.5) currentH = targetH;
+      const t = shrinkStart ? Math.min(1, (now - shrinkStart) / 200) : 1;
+      const ease = 1 - (1 - t) ** 3;
+      if (targetW < currentW) currentW = shrinkFromW + (targetW - shrinkFromW) * ease;
+      if (targetH < currentH) currentH = shrinkFromH + (targetH - shrinkFromH) * ease;
+      paint(currentW, currentH);
+      if (t < 1) {
+        frame = requestAnimationFrame(step);
         return;
       }
-      currentW += dw * 0.22;
-      currentH += dh * 0.22;
-      paint(currentW, currentH);
-      frame = requestAnimationFrame(step);
+      settle();
     };
 
     const aim = (contentW: number, contentH: number) => {
@@ -162,15 +173,24 @@ export function OverlayPill() {
       const nextW = Math.ceil(contentW) + 12;
       const nextH = Math.ceil(contentH) + 8;
       if (nextW === targetW && nextH === targetH) return;
+      const expand = currentW === 0 || nextW > currentW + 0.5 || nextH > currentH + 0.5;
       targetW = nextW;
       targetH = nextH;
-      if (currentW === 0 || currentH === 0) {
-        currentW = targetW;
-        currentH = targetH;
+      if (expand) {
+        currentW = Math.max(currentW, targetW);
+        currentH = Math.max(currentH, targetH);
         paint(currentW, currentH);
-        return;
+        if (currentW <= targetW + 0.5 && currentH <= targetH + 0.5) {
+          running = false;
+          shrinkStart = 0;
+          cancelAnimationFrame(frame);
+          return;
+        }
       }
       if (!running) {
+        shrinkFromW = currentW;
+        shrinkFromH = currentH;
+        shrinkStart = performance.now();
         running = true;
         frame = requestAnimationFrame(step);
       }

@@ -33,6 +33,8 @@ export function Sidebar() {
     : connecting
       ? t(lang, "statusConnecting")
       : t(lang, "badgeOff");
+  const serverCount = state.servers.filter((server) => !server.info && !server.isDivider).length;
+  const serverBadge = serverCount > 999 ? "999+" : String(serverCount);
   return (
     <aside className="sidebar no-scrollbar w-[258px] shrink-0 h-full flex flex-col p-3">
       <div className={`side-status shrink-0 ${connected ? "on" : ""}`}>
@@ -47,12 +49,12 @@ export function Sidebar() {
           {items.map((item) => {
             const Icon = item.icon;
             return (
-              <button key={item.id} className={`gap-2 px-3${tab === item.id ? " active" : ""}`} onClick={() => setTab(item.id)}>
+              <button key={item.id} className={`overflow-hidden gap-2 px-3${tab === item.id ? " active" : ""}`} onClick={() => setTab(item.id)}>
                 <Icon className={`w-[18px] h-[18px] shrink-0 ${tab === item.id ? "" : inactiveIcon}`} strokeWidth={2} />
-                <span className="whitespace-nowrap">{t(lang, item.label)}</span>
+                <span className="flex-1 min-w-0 truncate text-left">{t(lang, item.label)}</span>
                 {item.id === "servers" ? (
-                  <em className="ml-auto inline-flex items-center justify-center min-w-[28px] h-[22px] px-2.5 rounded-full text-[11.5px] font-semibold leading-none tabular-nums shrink-0">
-                    {state.servers.filter((server) => !server.info && !server.isDivider).length}
+                  <em className="shrink-0 px-1.5 min-w-[20px] h-5 rounded-full inline-flex items-center justify-center text-[11px] font-semibold tabular-nums leading-none">
+                    {serverBadge}
                   </em>
                 ) : null}
               </button>

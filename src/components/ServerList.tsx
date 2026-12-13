@@ -376,14 +376,12 @@ function PingBadge({ server, onPing, pingLabel }: { server: ServerView; onPing: 
   const busy = useApp((store) => store.pingingIds.includes(server.id));
   return (
     <button className={`ping ${busy ? "none" : pingTone(server.pingMs)}`} onClick={onPing} title={pingLabel}>
-      {busy ? (
+      {busy && !(server.pingMs != null && server.pingMs > 0) ? (
         <i className="ping-spinner" />
-      ) : server.pingMs == null ? (
-        "—"
-      ) : server.pingMs <= 0 ? (
-        <X className="ping-x h-3.5 w-3.5 shrink-0" aria-label="timeout" />
-      ) : (
+      ) : server.pingMs != null && server.pingMs > 0 ? (
         formatPing(server.pingMs)
+      ) : (
+        <X className="ping-x h-3.5 w-3.5 shrink-0" aria-label="timeout" />
       )}
     </button>
   );
