@@ -376,6 +376,9 @@ impl Store {
         if let Some(hotkey) = patch.overlay_hotkey {
             settings.overlay_hotkey = crate::overlay::normalize_hotkey(&hotkey);
         }
+        if let Some(locked) = patch.hotkey_locked {
+            settings.hotkey_locked = locked;
+        }
         if let Some(enabled) = patch.game_voice_booster {
             if settings.game_voice_booster != enabled {
                 settings.game_voice_booster = enabled;

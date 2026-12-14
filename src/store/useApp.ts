@@ -56,6 +56,7 @@ const initial: UiState = {
     coreEngine: "auto",
     overlayEnabled: false,
     overlayHotkey: "Alt+V",
+    hotkeyLocked: false,
     deviceHwid: "",
     gameVoiceBooster: true,
   },
@@ -70,7 +71,7 @@ const initial: UiState = {
     coreFound: false,
     activeCoreEngine: "",
   },
-  appVersion: "1.2.0",
+  appVersion: "1.2.1",
 };
 
 interface AppStore {

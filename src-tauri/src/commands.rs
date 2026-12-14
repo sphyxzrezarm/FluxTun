@@ -669,6 +669,31 @@ async fn get_channel_quality(app: AppHandle) -> crate::ping::ChannelQuality {
 #[tauri::command]
 async fn update_settings(app: AppHandle, patch: SettingsPatch) -> Result<UiState, String> {
     let autostart = patch.autostart;
+    if let Some(ref hotkey) = patch.overlay_hotkey {
+        match crate::overlay::rebind_hotkey(hotkey) {
+            Ok(_) => {}
+            Err(code) => {
+                let lang = current_lang(&app);
+                let message = if code == "hotkey_busy" {
+                    text(
+                        &lang,
+                        "Не удалось назначить комбинацию — она уже занята другой программой",
+                        "Could not bind this shortcut — it is already in use by another app",
+                    )
+                } else {
+                    text(
+                        &lang,
+                        "Некорректная комбинация клавиш для оверлея",
+                        "Invalid overlay hotkey combination",
+                    )
+                };
+                return Err(message);
+            }
+        }
+    }
+    if let Some(locked) = patch.hotkey_locked {
+        crate::overlay::set_hotkey_locked(locked);
+    }
     let plan = {
         let state = app.state::<AppState>();
         let mut session = lock(&state.inner);

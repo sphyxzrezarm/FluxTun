@@ -11,30 +11,24 @@ use crate::core;
 use crate::models::mixed_port;
 
 const WM_APP: u32 = 0x8000;
-const WH_KEYBOARD_LL: i32 = 13;
-const WM_KEYDOWN: u32 = 0x0100;
-const WM_KEYUP: u32 = 0x0101;
-const WM_SYSKEYDOWN: u32 = 0x0104;
-const WM_SYSKEYUP: u32 = 0x0105;
+const WM_HOTKEY: u32 = 0x0312;
+const WM_REBIND: u32 = WM_APP + 1;
+const HOTKEY_ID: i32 = 1;
 const MOD_ALT: u32 = 0x0001;
 const MOD_CONTROL: u32 = 0x0002;
 const MOD_SHIFT: u32 = 0x0004;
 const MOD_WIN: u32 = 0x0008;
 const MOD_NOREPEAT: u32 = 0x4000;
-const VK_SHIFT: i32 = 0x10;
-const VK_CONTROL: i32 = 0x11;
-const VK_MENU: i32 = 0x12;
-const VK_LWIN: i32 = 0x5B;
-const VK_RWIN: i32 = 0x5C;
 
 static HOTKEY: Mutex<String> = Mutex::new(String::new());
 static HOOK_THREAD: AtomicU32 = AtomicU32::new(0);
-static LATCHED_VK: AtomicU32 = AtomicU32::new(0);
-static MOD_STATE: AtomicU32 = AtomicU32::new(0);
 static RECORDING: AtomicBool = AtomicBool::new(false);
+static HOTKEY_LOCKED: AtomicBool = AtomicBool::new(false);
 static LAST_TOGGLE_MS: AtomicU64 = AtomicU64::new(0);
 static LOOKUP: AtomicBool = AtomicBool::new(false);
 static EXIT: Mutex<ExitCache> = Mutex::new(ExitCache { ip: String::new(), code: String::new(), at: None });
+static REBIND_REPLY: Mutex<Option<mpsc::Sender<Result<(), String>>>> = Mutex::new(None);
+static REBIND_SPEC: Mutex<Option<String>> = Mutex::new(None);
 
 struct ExitCache {
     ip: String,
@@ -51,6 +45,7 @@ struct VpnTelemetry {
     external_ip: String,
     country_code: String,
     language: String,
+    hotkey_locked: bool,
 }
 
 pub fn start(app: AppHandle) {
@@ -72,23 +67,116 @@ pub fn start(app: AppHandle) {
 }
 
 pub fn sync(app: &AppHandle) {
-    let (enabled, hotkey) = {
+    let (enabled, hotkey, locked) = {
         let state = app.state::<AppState>();
         let session = commands::lock(&state.inner);
         let settings = &session.store.db.settings;
-        (settings.overlay_enabled, settings.overlay_hotkey.clone())
+        (
+            settings.overlay_enabled,
+            settings.overlay_hotkey.clone(),
+            settings.hotkey_locked,
+        )
     };
     if let Some(window) = app.get_webview_window("overlay") {
         let _ = window.set_shadow(false);
     }
     apply_visibility(app, enabled);
+    HOTKEY_LOCKED.store(locked, Ordering::Release);
+    let normalized = if parse_hotkey(&hotkey).is_some() {
+        hotkey
+    } else {
+        "Alt+V".to_string()
+    };
     if let Ok(mut slot) = HOTKEY.lock() {
-        *slot = if parse_hotkey(&hotkey).is_some() { hotkey } else { "Alt+V".to_string() };
+        *slot = normalized.clone();
     }
+    let _ = request_rebind(normalized, false);
 }
 
 pub fn set_recording(recording: bool) {
     RECORDING.store(recording, Ordering::Release);
+    if recording {
+        let _ = request_rebind(String::new(), false);
+    } else {
+        let current = HOTKEY.lock().ok().map(|slot| slot.clone()).unwrap_or_else(|| "Alt+V".to_string());
+        let _ = request_rebind(current, false);
+    }
+}
+
+pub fn set_hotkey_locked(locked: bool) {
+    HOTKEY_LOCKED.store(locked, Ordering::Release);
+}
+
+pub fn rebind_hotkey(next: &str) -> Result<String, String> {
+    let normalized = normalize_hotkey(next);
+    let previous = HOTKEY
+        .lock()
+        .ok()
+        .map(|slot| slot.clone())
+        .filter(|value| !value.is_empty())
+        .unwrap_or_else(|| "Alt+V".to_string());
+    match request_rebind(normalized.clone(), true) {
+        Ok(()) => {
+            if let Ok(mut slot) = HOTKEY.lock() {
+                *slot = normalized.clone();
+            }
+            Ok(normalized)
+        }
+        Err(error) => {
+            let _ = request_rebind(previous.clone(), false);
+            if let Ok(mut slot) = HOTKEY.lock() {
+                *slot = previous;
+            }
+            Err(error)
+        }
+    }
+}
+
+fn request_rebind(spec: String, report_error: bool) -> Result<(), String> {
+    #[cfg(windows)]
+    {
+        let thread = HOOK_THREAD.load(Ordering::Acquire);
+        if thread == 0 {
+            if let Ok(mut slot) = HOTKEY.lock() {
+                if !spec.is_empty() {
+                    *slot = spec;
+                }
+            }
+            return Ok(());
+        }
+        let (tx, rx) = mpsc::channel();
+        if let Ok(mut reply) = REBIND_REPLY.lock() {
+            *reply = Some(tx);
+        }
+        if let Ok(mut pending) = REBIND_SPEC.lock() {
+            *pending = Some(spec);
+        }
+        unsafe {
+            PostThreadMessageW(thread, WM_REBIND, 0, 0);
+        }
+        match rx.recv_timeout(Duration::from_secs(2)) {
+            Ok(Ok(())) => Ok(()),
+            Ok(Err(error)) => {
+                if report_error {
+                    Err(error)
+                } else {
+                    Ok(())
+                }
+            }
+            Err(_) => {
+                if report_error {
+                    Err("hotkey_busy".into())
+                } else {
+                    Ok(())
+                }
+            }
+        }
+    }
+    #[cfg(not(windows))]
+    {
+        let _ = (spec, report_error);
+        Ok(())
+    }
 }
 
 pub fn set_enabled(app: &AppHandle, enabled: bool) {
@@ -115,17 +203,27 @@ pub fn normalize_hotkey(value: &str) -> String {
             other => canonical_key(other),
         });
     }
-    if parts.len() < 2 || parse_hotkey(&parts.join("+")).is_none() {
+    let joined = parts.join("+");
+    if parse_hotkey(&joined).is_none() {
         return "Alt+V".to_string();
     }
-    parts.join("+")
+    joined
 }
 
 fn canonical_key(token: &str) -> String {
     match token.to_ascii_lowercase().as_str() {
         "space" => return "Space".to_string(),
         "tab" => return "Tab".to_string(),
-        "~" | "`" | "oem_3" | "oem3" => return "~".to_string(),
+        "~" | "`" | "oem_3" | "oem3" => return "`".to_string(),
+        "-" | "minus" | "oem_minus" => return "-".to_string(),
+        "=" | "equal" | "oem_plus" => return "=".to_string(),
+        "[" | "oem_4" => return "[".to_string(),
+        "]" | "oem_6" => return "]".to_string(),
+        ";" | "oem_1" => return ";".to_string(),
+        "'" | "oem_7" => return "'".to_string(),
+        "," | "oem_comma" => return ",".to_string(),
+        "." | "oem_period" => return ".".to_string(),
+        "/" | "oem_2" => return "/".to_string(),
         _ => {}
     }
     if token.len() == 1 {
@@ -159,7 +257,9 @@ fn parse_hotkey(spec: &str) -> Option<(u32, u32)> {
         }
     }
     let key = key?;
-    if mods == MOD_NOREPEAT {
+    let has_mod = mods != MOD_NOREPEAT;
+    let is_fn = (0x70..=0x7B).contains(&key);
+    if !has_mod && !is_fn {
         return None;
     }
     Some((mods, key))
@@ -172,6 +272,15 @@ fn virtual_key(token: &str) -> Option<u32> {
         "space" => return Some(0x20),
         "tab" => return Some(0x09),
         "~" | "`" | "oem_3" | "oem3" => return Some(0xC0),
+        "-" | "minus" | "oem_minus" => return Some(0xBD),
+        "=" | "equal" | "oem_plus" => return Some(0xBB),
+        "[" | "oem_4" => return Some(0xDB),
+        "]" | "oem_6" => return Some(0xDD),
+        ";" | "oem_1" => return Some(0xBA),
+        "'" | "oem_7" => return Some(0xDE),
+        "," | "oem_comma" => return Some(0xBC),
+        "." | "oem_period" => return Some(0xBE),
+        "/" | "oem_2" => return Some(0xBF),
         _ => {}
     }
     if token.chars().count() == 1 {
@@ -192,29 +301,6 @@ fn virtual_key(token: &str) -> Option<u32> {
     }
 }
 
-fn supported_vk(vk: u32) -> bool {
-    (0x30..=0x39).contains(&vk) || (0x41..=0x5A).contains(&vk) || (0x70..=0x7B).contains(&vk) || vk == 0x09 || vk == 0x20 || vk == 0xC0
-}
-
-fn is_plain_modifier(vk: u32) -> bool {
-    matches!(vk, 0x10 | 0x11 | 0x12 | 0x5B | 0x5C | 0xA0 | 0xA1 | 0xA2 | 0xA3 | 0xA4 | 0xA5)
-}
-
-/// Exact modifier match: Alt+V does not fire while Ctrl or Shift is also held.
-fn event_matches(spec: &str, vk: u32, alt: bool, ctrl: bool, shift: bool, win: bool) -> bool {
-    if is_plain_modifier(vk) || !supported_vk(vk) {
-        return false;
-    }
-    let Some((mods, key)) = parse_hotkey(spec) else {
-        return false;
-    };
-    vk == key
-        && (mods & MOD_ALT != 0) == alt
-        && (mods & MOD_CONTROL != 0) == ctrl
-        && (mods & MOD_SHIFT != 0) == shift
-        && (mods & MOD_WIN != 0) == win
-}
-
 fn telemetry(app: &AppHandle) -> VpnTelemetry {
     let state = app.state::<AppState>();
     let session = commands::lock(&state.inner);
@@ -228,6 +314,7 @@ fn telemetry(app: &AppHandle) -> VpnTelemetry {
         external_ip: exit.as_ref().map(|item| item.ip.clone()).unwrap_or_default(),
         country_code: exit.as_ref().map(|item| item.code.clone()).unwrap_or_default(),
         language: session.store.db.settings.language.clone(),
+        hotkey_locked: session.store.db.settings.hotkey_locked,
     }
 }
 
@@ -386,20 +473,30 @@ fn spawn_hotkey_thread() {
         let mut msg = Msg::default();
         PeekMessageW(&mut msg, std::ptr::null_mut(), 0, 0, 0);
         HOOK_THREAD.store(GetCurrentThreadId(), Ordering::Release);
-        let hook = SetWindowsHookExW(WH_KEYBOARD_LL, Some(keyboard_proc), std::ptr::null_mut(), 0);
-        if hook.is_null() {
-            eprintln!("overlay keyboard hook was not installed");
-            if let Some(app) = HOTKEY_APP.lock().ok().and_then(|slot| slot.clone()) {
-                commands::push_core_log(&app, "[Hotkey] Keyboard hook was not installed");
-            }
-        }
+        let initial = HOTKEY
+            .lock()
+            .ok()
+            .map(|slot| slot.clone())
+            .filter(|value| !value.is_empty())
+            .unwrap_or_else(|| "Alt+V".to_string());
+        let _ = register_hotkey_spec(&initial);
         let _ = tx.send(());
         loop {
             let code = GetMessageW(&mut msg, std::ptr::null_mut(), 0, 0);
             if code == 0 || code == -1 {
                 break;
             }
-            if msg.message == WM_APP {
+            if msg.message == WM_REBIND {
+                let spec = REBIND_SPEC.lock().ok().and_then(|mut slot| slot.take()).unwrap_or_default();
+                let result = apply_rebind_on_thread(&spec);
+                if let Ok(mut reply) = REBIND_REPLY.lock() {
+                    if let Some(sender) = reply.take() {
+                        let _ = sender.send(result);
+                    }
+                }
+                continue;
+            }
+            if msg.message == WM_HOTKEY || msg.message == WM_APP {
                 let app = HOTKEY_APP.lock().ok().and_then(|slot| slot.clone());
                 if let Some(app) = app {
                     tauri::async_runtime::spawn(async move {
@@ -411,89 +508,48 @@ fn spawn_hotkey_thread() {
             TranslateMessage(&msg);
             DispatchMessageW(&msg);
         }
-        if !hook.is_null() {
-            UnhookWindowsHookEx(hook);
-        }
+        UnregisterHotKey(std::ptr::null_mut(), HOTKEY_ID);
     });
     let _ = rx.recv_timeout(Duration::from_secs(2));
 }
 
 #[cfg(windows)]
-unsafe extern "system" fn keyboard_proc(code: i32, wparam: usize, lparam: isize) -> isize {
-    if code == 0 {
-        let event = &*(lparam as *const KbdLlHook);
-        let down = wparam == WM_KEYDOWN as usize || wparam == WM_SYSKEYDOWN as usize;
-        let up = wparam == WM_KEYUP as usize || wparam == WM_SYSKEYUP as usize;
-        if let Some(bit) = modifier_bit(event.vk_code) {
-            if down {
-                MOD_STATE.fetch_or(bit, Ordering::Release);
-            } else if up {
-                MOD_STATE.fetch_and(!bit, Ordering::Release);
-            }
-        }
-        if down && !RECORDING.load(Ordering::Acquire) && hotkey_matches(event.vk_code, event.flags) {
-            let repeat = LATCHED_VK.swap(event.vk_code, Ordering::AcqRel) == event.vk_code;
-            if !repeat {
-                let thread = HOOK_THREAD.load(Ordering::Acquire);
-                if thread != 0 {
-                    PostThreadMessageW(thread, WM_APP, 0, 0);
-                }
-            }
-        }
-        if up && LATCHED_VK.load(Ordering::Acquire) == event.vk_code {
-            LATCHED_VK.store(0, Ordering::Release);
-        }
+fn apply_rebind_on_thread(spec: &str) -> Result<(), String> {
+    unsafe {
+        UnregisterHotKey(std::ptr::null_mut(), HOTKEY_ID);
     }
-    CallNextHookEx(std::ptr::null_mut(), code, wparam, lparam)
-}
-
-#[cfg(windows)]
-fn hotkey_matches(vk: u32, flags: u32) -> bool {
-    let spec = HOTKEY.lock().ok().map(|slot| slot.clone()).filter(|spec| !spec.is_empty()).unwrap_or_else(|| "Alt+V".to_string());
-    const LLKHF_ALTDOWN: u32 = 0x20;
-    let alt = async_down(VK_MENU) || (flags & LLKHF_ALTDOWN) != 0 || MOD_STATE.load(Ordering::Acquire) & MOD_ALT != 0;
-    let ctrl = async_down(VK_CONTROL) || MOD_STATE.load(Ordering::Acquire) & MOD_CONTROL != 0;
-    let shift = async_down(VK_SHIFT) || MOD_STATE.load(Ordering::Acquire) & MOD_SHIFT != 0;
-    let win = async_down(VK_LWIN) || async_down(VK_RWIN) || MOD_STATE.load(Ordering::Acquire) & MOD_WIN != 0;
-    event_matches(&spec, vk, alt, ctrl, shift, win)
-}
-
-#[cfg(windows)]
-fn async_down(vk: i32) -> bool {
-    unsafe { (GetAsyncKeyState(vk) as u16 & 0x8000) != 0 }
-}
-
-#[cfg(windows)]
-fn modifier_bit(vk: u32) -> Option<u32> {
-    match vk {
-        0x12 | 0xA4 | 0xA5 => Some(MOD_ALT),
-        0x11 | 0xA2 | 0xA3 => Some(MOD_CONTROL),
-        0x10 | 0xA0 | 0xA1 => Some(MOD_SHIFT),
-        0x5B | 0x5C => Some(MOD_WIN),
-        _ => None,
+    if spec.is_empty() || RECORDING.load(Ordering::Acquire) {
+        return Ok(());
     }
+    register_hotkey_spec(spec)
 }
 
 #[cfg(windows)]
-#[repr(C)]
-struct KbdLlHook {
-    vk_code: u32,
-    scan_code: u32,
-    flags: u32,
-    time: u32,
-    extra: usize,
+fn register_hotkey_spec(spec: &str) -> Result<(), String> {
+    let Some((mods, key)) = parse_hotkey(spec) else {
+        return Err("hotkey_invalid".into());
+    };
+    let ok = unsafe { RegisterHotKey(std::ptr::null_mut(), HOTKEY_ID, mods, key) != 0 };
+    if ok {
+        Ok(())
+    } else {
+        Err("hotkey_busy".into())
+    }
 }
 
 #[cfg(windows)]
 static HOTKEY_APP: Mutex<Option<AppHandle>> = Mutex::new(None);
 
 pub(crate) fn toggle(app: &AppHandle) {
-    if RECORDING.load(Ordering::Acquire) || !toggle_gate() {
+    if RECORDING.load(Ordering::Acquire) || HOTKEY_LOCKED.load(Ordering::Acquire) || !toggle_gate() {
         return;
     }
     let visible = {
         let state = app.state::<AppState>();
         let session = commands::lock(&state.inner);
+        if session.store.db.settings.hotkey_locked {
+            return;
+        }
         !session.store.db.settings.overlay_enabled
     };
     if commands::set_overlay_visible(app.clone(), visible).is_ok() {
@@ -551,15 +607,8 @@ extern "system" {
     fn PeekMessageW(msg: *mut Msg, hwnd: *mut std::ffi::c_void, min: u32, max: u32, remove: u32) -> i32;
     fn TranslateMessage(msg: *const Msg) -> i32;
     fn DispatchMessageW(msg: *const Msg) -> isize;
-    fn SetWindowsHookExW(
-        id: i32,
-        proc: Option<unsafe extern "system" fn(i32, usize, isize) -> isize>,
-        module: *mut std::ffi::c_void,
-        thread: u32,
-    ) -> *mut std::ffi::c_void;
-    fn UnhookWindowsHookEx(hook: *mut std::ffi::c_void) -> i32;
-    fn CallNextHookEx(hook: *mut std::ffi::c_void, code: i32, wparam: usize, lparam: isize) -> isize;
-    fn GetAsyncKeyState(vk: i32) -> i16;
+    fn RegisterHotKey(hwnd: *mut std::ffi::c_void, id: i32, modifiers: u32, vk: u32) -> i32;
+    fn UnregisterHotKey(hwnd: *mut std::ffi::c_void, id: i32) -> i32;
     fn PostThreadMessageW(thread: u32, msg: u32, wparam: usize, lparam: isize) -> i32;
     fn ShowWindow(hwnd: *mut std::ffi::c_void, cmd: i32) -> i32;
     fn SetWindowPos(
@@ -598,15 +647,14 @@ mod tests {
         assert_eq!(normalize_hotkey("alt+f1"), "Alt+F1");
         assert_eq!(normalize_hotkey("alt+space"), "Alt+Space");
         assert_eq!(normalize_hotkey("ctrl+tab"), "Ctrl+Tab");
-        assert_eq!(normalize_hotkey("alt+`"), "Alt+~");
-        assert!(parse_hotkey("F1").is_none());
-        assert!(event_matches("Alt+V", b'V' as u32, true, false, false, false));
-        assert!(!event_matches("Alt+V", b'V' as u32, true, true, false, false));
-        assert!(!event_matches("Alt+V", b'V' as u32, true, false, true, false));
-        assert!(event_matches("Ctrl+Shift+O", b'O' as u32, false, true, true, false));
+        assert_eq!(normalize_hotkey("alt+`"), "Alt+`");
+        assert!(parse_hotkey("F1").is_some());
+        assert!(parse_hotkey("V").is_none());
         assert_eq!(virtual_key("F12"), Some(0x7B));
         assert_eq!(virtual_key("space"), Some(0x20));
         assert_eq!(virtual_key("tab"), Some(0x09));
         assert_eq!(virtual_key("~"), Some(0xC0));
+        assert_eq!(virtual_key("-"), Some(0xBD));
+        assert_eq!(virtual_key("["), Some(0xDB));
     }
 }

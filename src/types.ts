@@ -30,6 +30,7 @@ export interface Settings {
   coreEngine: "auto" | "sing-box" | "xray";
   overlayEnabled: boolean;
   overlayHotkey: string;
+  hotkeyLocked: boolean;
   deviceHwid: string;
   gameVoiceBooster: boolean;
 }
@@ -158,6 +159,7 @@ export interface SettingsPatch {
   coreEngine?: "auto" | "sing-box" | "xray";
   overlayEnabled?: boolean;
   overlayHotkey?: string;
+  hotkeyLocked?: boolean;
   gameVoiceBooster?: boolean;
 }
 

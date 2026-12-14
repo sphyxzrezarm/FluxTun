@@ -30,6 +30,7 @@ const demo: UiState = {
     coreEngine: "auto",
     overlayEnabled: false,
     overlayHotkey: "Alt+V",
+    hotkeyLocked: false,
     deviceHwid: "a1b2c3d4e5f6789012345678abcdef01",
     gameVoiceBooster: true,
   },
@@ -65,7 +66,7 @@ const demo: UiState = {
     coreFound: true,
     activeCoreEngine: "",
   },
-  appVersion: "1.2.0",
+  appVersion: "1.2.1",
 };
 
 let mock = structuredClone(demo);

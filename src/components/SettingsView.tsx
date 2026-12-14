@@ -2,6 +2,7 @@ import { useEffect, useState } from "react";
 import { emit } from "@tauri-apps/api/event";
 import { Check, Snowflake } from "lucide-react";
 import { invoke, onEvent } from "../lib/api";
+import { hotkeyFromEvent } from "../lib/hotkey";
 import { writeStoredTheme } from "../lib/theme";
 import { readSnowfall, writeSnowfall } from "../lib/snowfall";
 import { AppVersion } from "./AppVersion";
@@ -194,7 +195,21 @@ export function SettingsView() {
                 }}
               />
               <div className="mb-2 mt-3 text-[12.5px] leading-[1.35] tracking-[-0.005em]" style={{ color: "var(--muted)" }}>{t(lang, "overlayHotkey")}</div>
-              <OverlayHotkey value={settings.overlayHotkey || "Alt+V"} lang={lang} onSave={(overlayHotkey) => void patch({ overlayHotkey })} />
+              <OverlayHotkey
+                value={settings.overlayHotkey || "Alt+V"}
+                lang={lang}
+                onSave={(overlayHotkey) => void patch({ overlayHotkey })}
+              />
+              <div className="mt-3">
+                <Switch
+                  label={t(lang, "overlayHotkeyLock")}
+                  on={Boolean(settings.hotkeyLocked)}
+                  onChange={(hotkeyLocked) => void patch({ hotkeyLocked })}
+                />
+                <p className="mt-1.5 text-[12px] leading-[1.35] tracking-[-0.005em]" style={{ color: "var(--muted)" }}>
+                  {t(lang, "overlayHotkeyLockHint")}
+                </p>
+              </div>
             </div>
             <div className="settings-divider ml-4 mr-0" />
             <div className="settings-row px-4 py-3.5 core-engine-setting">
@@ -331,15 +346,6 @@ export function SettingsView() {
   );
 }
 
-function hotkeyToken(event: KeyboardEvent): string | null {
-  if (event.key === " " || event.code === "Space") return "Space";
-  if (event.key === "Tab") return "Tab";
-  if (event.key === "`" || event.key === "~") return "~";
-  const key = event.key.length === 1 ? event.key.toUpperCase() : event.key;
-  if (/^[A-Z0-9]$/.test(key) || /^F(?:[1-9]|1[0-2])$/.test(key)) return key;
-  return null;
-}
-
 function OverlayHotkey({ value, lang, onSave }: { value: string; lang: Language; onSave: (hotkey: string) => void }) {
   const [listening, setListening] = useState(false);
 
@@ -354,25 +360,18 @@ function OverlayHotkey({ value, lang, onSave }: { value: string; lang: Language;
     if (!listening) return;
     const onKey = (event: KeyboardEvent) => {
       event.preventDefault();
+      event.stopPropagation();
       event.stopImmediatePropagation();
       if (event.key === "Escape") {
         void invoke("set_hotkey_recording", { recording: false });
         setListening(false);
         return;
       }
-      if (event.key === "Control" || event.key === "Shift" || event.key === "Alt" || event.key === "Meta") return;
-      const parts: string[] = [];
-      if (event.ctrlKey) parts.push("Ctrl");
-      if (event.altKey) parts.push("Alt");
-      if (event.shiftKey) parts.push("Shift");
-      if (event.metaKey) parts.push("Win");
-      if (parts.length === 0) return;
-      const key = hotkeyToken(event);
-      if (!key) return;
-      parts.push(key);
+      const next = hotkeyFromEvent(event);
+      if (!next) return;
       void invoke("set_hotkey_recording", { recording: false });
       setListening(false);
-      onSave(parts.join("+"));
+      onSave(next);
     };
     window.addEventListener("keydown", onKey, true);
     return () => window.removeEventListener("keydown", onKey, true);

@@ -16,6 +16,7 @@ import { AutopilotToast } from "./components/AutopilotToast";
 import { Toasts } from "./components/Toasts";
 import { isTauri } from "./lib/tauri";
 import { invoke } from "./lib/api";
+import { hotkeyMatches } from "./lib/hotkey";
 import { readSnowfall, subscribeSnowfall } from "./lib/snowfall";
 import { useApp } from "./store/useApp";
 import type { ConflictingApp } from "./types";
@@ -100,15 +101,25 @@ export function App() {
     return () => window.removeEventListener("keydown", onKey);
   }, []);
 
+  const overlayHotkeyRef = useRef(useApp.getState().state.settings.overlayHotkey || "Alt+V");
+  const hotkeyLockedRef = useRef(Boolean(useApp.getState().state.settings.hotkeyLocked));
+
+  useEffect(() => {
+    return useApp.subscribe((store) => {
+      overlayHotkeyRef.current = store.state.settings.overlayHotkey || "Alt+V";
+      hotkeyLockedRef.current = Boolean(store.state.settings.hotkeyLocked);
+    });
+  }, []);
+
   useEffect(() => {
     const onKey = (event: KeyboardEvent) => {
       if (event.repeat) return;
+      if (hotkeyLockedRef.current) return;
       const target = event.target instanceof HTMLElement ? event.target : null;
       const tag = target?.tagName;
       if (tag === "INPUT" || tag === "TEXTAREA") return;
       if (document.querySelector("[data-overlay-hotkey-recording]")) return;
-      const spec = useApp.getState().state.settings.overlayHotkey || "Alt+V";
-      if (!overlayHotkeyMatches(event, spec)) return;
+      if (!hotkeyMatches(event, overlayHotkeyRef.current)) return;
       event.preventDefault();
       void invoke("toggle_overlay");
     };
@@ -155,25 +166,3 @@ export function App() {
   );
 }
 
-function overlayHotkeyMatches(event: KeyboardEvent, spec: string): boolean {
-  const parts = spec.split("+").map((part) => part.trim().toLowerCase()).filter(Boolean);
-  if (parts.length < 2) return false;
-  const keyName = parts[parts.length - 1];
-  const mods = new Set(parts.slice(0, -1));
-  const alt = mods.has("alt");
-  const ctrl = mods.has("ctrl") || mods.has("control");
-  const shift = mods.has("shift");
-  const win = mods.has("win") || mods.has("meta") || mods.has("super");
-  if (event.altKey !== alt || event.ctrlKey !== ctrl || event.shiftKey !== shift || event.metaKey !== win) return false;
-  return pressedHotkey(event) === keyName;
-}
-
-function pressedHotkey(event: KeyboardEvent): string {
-  if (event.code === "Space" || event.key === " ") return "space";
-  if (event.key === "Tab" || event.code === "Tab") return "tab";
-  if (event.key === "`" || event.key === "~" || event.code === "Backquote") return "~";
-  if (/^F(?:[1-9]|1[0-2])$/i.test(event.key)) return event.key.toLowerCase();
-  if (event.code.startsWith("Key") && event.code.length === 4) return event.code.slice(3).toLowerCase();
-  if (event.code.startsWith("Digit") && event.code.length === 6) return event.code.slice(5);
-  return event.key.toLowerCase();
-}

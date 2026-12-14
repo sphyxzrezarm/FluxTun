@@ -2,7 +2,7 @@ import { useEffect, useRef, useState, type CSSProperties } from "react";
 import { listen } from "@tauri-apps/api/event";
 import { getCurrentWindow, LogicalSize } from "@tauri-apps/api/window";
 import { AnimatePresence, motion } from "framer-motion";
-import { Gamepad2 } from "lucide-react";
+import { Gamepad2, Lock, Unlock } from "lucide-react";
 
 import { api, invoke, onEvent } from "../lib/api";
 import { isTauri } from "../lib/tauri";
@@ -19,6 +19,7 @@ type VpnTelemetry = {
   externalIp: string;
   countryCode: string;
   language: string;
+  hotkeyLocked: boolean;
 };
 
 const pillEase = [0.22, 1, 0.36, 1] as const;
@@ -69,9 +70,11 @@ export function OverlayPill() {
     externalIp: "",
     countryCode: "",
     language: "ru",
+    hotkeyLocked: false,
   });
   const [isHovered, setIsHovered] = useState(false);
   const [busy, setBusy] = useState(false);
+  const [lockBusy, setLockBusy] = useState(false);
   const [gameHud, setGameHud] = useState(false);
   const [quality, setQuality] = useState<ChannelQuality | null>(null);
   const pillRef = useRef<HTMLDivElement | null>(null);
@@ -268,6 +271,18 @@ export function OverlayPill() {
     }
   }
 
+  async function toggleHotkeyLock() {
+    if (lockBusy) return;
+    setLockBusy(true);
+    try {
+      await api.updateSettings({ hotkeyLocked: !data.hotkeyLocked });
+      setData((prev) => ({ ...prev, hotkeyLocked: !prev.hotkeyLocked }));
+    } catch {
+    } finally {
+      setLockBusy(false);
+    }
+  }
+
   const ip = data.externalIp.trim() || t(lang, "overlayLocalIp");
   const sample = data.connected ? quality : null;
   const noAnswer = !sample || sample.pingMs == null;
@@ -282,6 +297,15 @@ export function OverlayPill() {
       ? "font-semibold text-slate-950 underline decoration-slate-500/80 underline-offset-[3px]"
       : "font-semibold text-white underline decoration-white/70 underline-offset-[3px]";
   const gameBtn = gameHud
+    ? light
+      ? "border-slate-400 bg-slate-900 text-white"
+      : mono
+        ? "border-white/55 bg-white text-black"
+        : "border-white/40 bg-white/[0.14] text-white"
+    : light
+      ? "border-slate-300 bg-white text-slate-700"
+      : "border-white/15 bg-transparent text-white/80";
+  const lockBtn = data.hotkeyLocked
     ? light
       ? "border-slate-400 bg-slate-900 text-white"
       : mono
@@ -376,6 +400,17 @@ export function OverlayPill() {
             onClick={() => setGameHud((value) => !value)}
           >
             <Gamepad2 size={13} strokeWidth={1.8} />
+          </button>
+          <button
+            style={{ marginLeft: 6 }}
+            type="button"
+            className={`flex h-6 w-6 shrink-0 items-center justify-center rounded-full border ${lockBtn}`}
+            aria-pressed={data.hotkeyLocked}
+            aria-label={t(lang, "overlayHotkeyLock")}
+            disabled={lockBusy}
+            onClick={() => void toggleHotkeyLock()}
+          >
+            {data.hotkeyLocked ? <Lock size={12} strokeWidth={1.9} /> : <Unlock size={12} strokeWidth={1.9} />}
           </button>
         </div>
         <AnimatePresence initial={false}>

@@ -109,6 +109,9 @@ pub struct Settings {
     /// Global shortcut that shows or hides the overlay. Example: `Alt+V`.
     #[serde(default = "overlay_hotkey_default")]
     pub overlay_hotkey: String,
+    /// When true, the overlay hotkey is ignored until unlocked.
+    #[serde(default)]
+    pub hotkey_locked: bool,
     /// In TUN, voice apps use the proxy and listed games stay direct.
     #[serde(default = "game_voice_booster_default")]
     pub game_voice_booster: bool,
@@ -142,6 +145,7 @@ impl Default for Settings {
             core_engine: core_engine_default(),
             overlay_enabled: false,
             overlay_hotkey: overlay_hotkey_default(),
+            hotkey_locked: false,
             game_voice_booster: true,
         }
     }
@@ -174,6 +178,7 @@ pub struct SettingsPatch {
     pub core_engine: Option<String>,
     pub overlay_enabled: Option<bool>,
     pub overlay_hotkey: Option<String>,
+    pub hotkey_locked: Option<bool>,
     pub game_voice_booster: Option<bool>,
 }
 
