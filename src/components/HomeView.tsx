@@ -7,6 +7,7 @@ import { Sparkline } from "./SpeedChart";
 import { useServerMenu } from "./ServerMenu";
 import { displayName, formatDuration, formatPing, formatRate, formatTotal, pingTone } from "../lib/format";
 import { t } from "../lib/i18n";
+import { isSuspended, subscribePresence } from "../lib/presence";
 import { useApp } from "../store/useApp";
 import type { ServerView } from "../types";
 
@@ -35,15 +36,50 @@ export function HomeView() {
   const menu = useServerMenu();
 
   useEffect(() => {
-    const timer = window.setInterval(() => setNow(Date.now()), 1000);
-    return () => window.clearInterval(timer);
+    let timer = 0;
+    const stop = () => {
+      if (!timer) return;
+      window.clearInterval(timer);
+      timer = 0;
+    };
+    const start = () => {
+      if (timer || isSuspended()) return;
+      setNow(Date.now());
+      timer = window.setInterval(() => setNow(Date.now()), 1000);
+    };
+    start();
+    const unsub = subscribePresence((hidden) => {
+      if (hidden) stop();
+      else start();
+    });
+    return () => {
+      stop();
+      unsub();
+    };
   }, []);
 
   useEffect(() => {
     if (status !== "connected") return;
-    void refreshExit();
-    const timer = window.setInterval(() => void refreshExit(), 15000);
-    return () => window.clearInterval(timer);
+    let timer = 0;
+    const stop = () => {
+      if (!timer) return;
+      window.clearInterval(timer);
+      timer = 0;
+    };
+    const start = () => {
+      if (timer || isSuspended()) return;
+      timer = window.setInterval(() => void refreshExit(), 15000);
+    };
+    if (!isSuspended()) void refreshExit();
+    start();
+    const unsub = subscribePresence((hidden) => {
+      if (hidden) stop();
+      else start();
+    });
+    return () => {
+      stop();
+      unsub();
+    };
   }, [status, refreshExit]);
 
   const quick = quickPick(state.servers);

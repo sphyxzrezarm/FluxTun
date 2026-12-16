@@ -1,7 +1,7 @@
 use tauri::image::Image;
 use tauri::menu::{Menu, MenuItem};
 use tauri::tray::{MouseButton, MouseButtonState, TrayIconBuilder, TrayIconEvent};
-use tauri::{AppHandle, Manager};
+use tauri::{AppHandle, Emitter, Manager};
 
 use crate::commands;
 
@@ -89,10 +89,15 @@ fn toggle_overlay(app: &AppHandle) {
     crate::overlay::set_enabled(app, !shown);
 }
 
+pub fn note_visibility(app: &AppHandle, visible: bool) {
+    let _ = app.emit("window-visibility", visible);
+}
+
 fn show_main(app: &AppHandle) {
     if let Some(window) = app.get_webview_window("main") {
         let _ = window.show();
         let _ = window.unminimize();
         let _ = window.set_focus();
+        note_visibility(app, true);
     }
 }

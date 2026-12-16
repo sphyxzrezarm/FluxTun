@@ -20,6 +20,7 @@ const MOD_SHIFT: u32 = 0x0004;
 const MOD_WIN: u32 = 0x0008;
 const MOD_NOREPEAT: u32 = 0x4000;
 
+static TICK_BUSY: AtomicBool = AtomicBool::new(false);
 static HOTKEY: Mutex<String> = Mutex::new(String::new());
 static HOOK_THREAD: AtomicU32 = AtomicU32::new(0);
 static RECORDING: AtomicBool = AtomicBool::new(false);
@@ -68,9 +69,14 @@ pub fn start(app: AppHandle) {
     let ticker = app.clone();
     thread::spawn(move || {
         loop {
-            thread::sleep(Duration::from_secs(1));
+            if TICK_BUSY.swap(true, Ordering::AcqRel) {
+                thread::sleep(Duration::from_millis(200));
+                continue;
+            }
             refresh_exit(&ticker);
             publish(&ticker);
+            TICK_BUSY.store(false, Ordering::Release);
+            thread::sleep(Duration::from_secs(1));
         }
     });
     #[cfg(windows)]

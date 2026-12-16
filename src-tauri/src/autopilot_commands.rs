@@ -1,5 +1,6 @@
 use std::collections::HashSet;
 use std::process::{Command, Stdio};
+use std::sync::atomic::{AtomicBool, Ordering};
 use std::time::Duration;
 
 use serde_json::{json, Value};
@@ -88,7 +89,12 @@ pub fn handle_log_line(app: &AppHandle, autopilot: &Autopilot, line: &str) -> bo
     }
 }
 
+static OFFLINE_BUSY: AtomicBool = AtomicBool::new(false);
+
 pub fn spawn_offline_detect(app: AppHandle) {
+    if OFFLINE_BUSY.swap(true, Ordering::AcqRel) {
+        return;
+    }
     tauri::async_runtime::spawn(async move {
         let mut checked: HashSet<String> = HashSet::new();
         let mut seeded = false;

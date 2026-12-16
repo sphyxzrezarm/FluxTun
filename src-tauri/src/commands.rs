@@ -1,3 +1,4 @@
+use std::sync::atomic::{AtomicBool, Ordering};
 use std::sync::{Arc, Mutex, MutexGuard};
 use std::time::Duration;
 
@@ -563,12 +564,23 @@ struct PingResult {
     ping_ms: i64,
 }
 
+static PING_ALL_BUSY: AtomicBool = AtomicBool::new(false);
+
 #[tauri::command]
 async fn ping_all(app: AppHandle) -> Result<UiState, String> {
     ping_all_servers(app).await
 }
 
 async fn ping_all_servers(app: AppHandle) -> Result<UiState, String> {
+    if PING_ALL_BUSY.swap(true, Ordering::AcqRel) {
+        return Ok(snapshot(&app));
+    }
+    let result = ping_all_servers_inner(app).await;
+    PING_ALL_BUSY.store(false, Ordering::Release);
+    result
+}
+
+async fn ping_all_servers_inner(app: AppHandle) -> Result<UiState, String> {
     let targets = ping_targets(&app, None);
     let semaphore = Arc::new(tokio::sync::Semaphore::new(8));
     let mut jobs = Vec::with_capacity(targets.len());
@@ -767,38 +779,77 @@ const RELEASES_API: &str = "https://api.github.com/repos/sphyxzrezarm/FluxTun/re
 const RELEASE_TAG_API: &str = "https://api.github.com/repos/sphyxzrezarm/FluxTun/releases/tags/v";
 const UPDATE_LIMIT: u64 = 512 * 1024 * 1024;
 
-fn version_is_newer(latest: &str, current: &str) -> bool {
-    let parse = |value: &str| -> Vec<u64> {
-        value
-            .trim_start_matches(|ch: char| ch == 'v' || ch == 'V')
-            .split(|ch: char| !ch.is_ascii_digit())
-            .filter(|part| !part.is_empty())
-            .take(3)
-            .map(|part| part.parse().unwrap_or(0))
-            .collect()
-    };
-    let latest = parse(latest);
-    let current = parse(current);
-    for index in 0..3 {
-        let left = latest.get(index).copied().unwrap_or(0);
-        let right = current.get(index).copied().unwrap_or(0);
-        if left != right {
-            return left > right;
+fn parse_app_version(value: &str) -> [u64; 4] {
+    let raw = value
+        .trim()
+        .trim_start_matches(|ch: char| ch == 'v' || ch == 'V');
+    let raw = raw.split('+').next().unwrap_or(raw);
+    let mut parts = [0_u64; 3];
+    let mut index = 0_usize;
+    let mut current = 0_u64;
+    let mut digits = false;
+    let mut suffix = 0_u64;
+    for ch in raw.chars() {
+        if ch.is_ascii_digit() {
+            digits = true;
+            current = current.saturating_mul(10).saturating_add(u64::from(ch as u8 - b'0'));
+            continue;
+        }
+        if ch == '.' || ch == '-' {
+            if digits && index < 3 {
+                parts[index] = current;
+                index += 1;
+            }
+            current = 0;
+            digits = false;
+            continue;
+        }
+        if ch.is_ascii_alphabetic() {
+            if digits && index < 3 {
+                parts[index] = current;
+                index += 1;
+            }
+            let letter = ch.to_ascii_lowercase();
+            if ('a'..='z').contains(&letter) {
+                suffix = u64::from(letter as u8 - b'a') + 1;
+            }
+            break;
         }
     }
-    false
+    if digits && index < 3 {
+        parts[index] = current;
+    }
+    [parts[0], parts[1], parts[2], suffix]
+}
+
+fn version_is_newer(latest: &str, current: &str) -> bool {
+    parse_app_version(latest) > parse_app_version(current)
+}
+
+fn release_flag(item: &serde_json::Value, key: &str) -> bool {
+    item.get(key).and_then(|value| value.as_bool()).unwrap_or(false)
+}
+
+fn select_update_release(list: &[serde_json::Value]) -> Option<&serde_json::Value> {
+    list.iter()
+        .filter(|item| !release_flag(item, "draft") && !release_flag(item, "prerelease"))
+        .filter(|item| {
+            item.get("tag_name")
+                .and_then(|value| value.as_str())
+                .is_some_and(|tag| !tag.trim().is_empty())
+        })
+        .max_by(|left, right| {
+            let left_tag = left.get("tag_name").and_then(|value| value.as_str()).unwrap_or("");
+            let right_tag = right.get("tag_name").and_then(|value| value.as_str()).unwrap_or("");
+            parse_app_version(left_tag).cmp(&parse_app_version(right_tag))
+        })
 }
 
 pub fn app_version() -> String {
-    let raw = env!("CARGO_PKG_VERSION")
+    env!("CARGO_PKG_VERSION")
         .trim()
-        .trim_start_matches(|ch: char| ch == 'v' || ch == 'V');
-    // Cargo rejects the letter suffix. `1.2.1-a` is the semver form of product version 1.2.1a.
-    if raw == "1.2.1-a" {
-        "1.2.1a".to_string()
-    } else {
-        raw.to_string()
-    }
+        .trim_start_matches(|ch: char| ch == 'v' || ch == 'V')
+        .to_string()
 }
 
 fn release_is_beta(status: u16, body: Option<&serde_json::Value>) -> Option<bool> {
@@ -884,9 +935,7 @@ async fn check_update(app: AppHandle) -> Result<UpdateInfo, String> {
     let list = releases
         .as_array()
         .ok_or_else(|| text(&lang, "Некорректный ответ GitHub", "Invalid GitHub response"))?;
-    let release = list
-        .iter()
-        .find(|item| item.get("draft").and_then(|value| value.as_bool()) != Some(true))
+    let release = select_update_release(list)
         .ok_or_else(|| text(&lang, "Релизы не найдены", "No releases found"))?;
     let tag_name = release
         .get("tag_name")
@@ -1247,7 +1296,12 @@ pub fn prepare_auto_connect(app: &AppHandle) -> bool {
     true
 }
 
+static SUB_REFRESH_BUSY: AtomicBool = AtomicBool::new(false);
+
 pub fn spawn_subscription_refresh(app: AppHandle) {
+    if SUB_REFRESH_BUSY.swap(true, Ordering::AcqRel) {
+        return;
+    }
     tauri::async_runtime::spawn(async move {
         const REFRESH_INTERVAL_SECS: u64 = 6 * 3600;
         let mut next_due: std::collections::HashMap<String, u64> = std::collections::HashMap::new();
@@ -1507,7 +1561,7 @@ pub(crate) fn set_overlay_visible(app: AppHandle, visible: bool) -> Result<(), S
 
 #[cfg(test)]
 mod tests {
-    use super::release_is_beta;
+    use super::{release_is_beta, select_update_release, version_is_newer};
 
     fn release(prerelease: bool, draft: bool) -> serde_json::Value {
         serde_json::json!({ "prerelease": prerelease, "draft": draft })
@@ -1541,5 +1595,31 @@ mod tests {
         assert_eq!(release_is_beta(200, None), None);
         assert_eq!(release_is_beta(200, Some(&release(false, true))), None);
         assert_eq!(release_is_beta(200, Some(&serde_json::json!({}))), None);
+    }
+
+    #[test]
+    fn letter_suffix_orders_between_patch_and_next_release() {
+        assert!(version_is_newer("1.2.1a", "1.2.1"));
+        assert!(version_is_newer("v1.2.1a", "1.2.1"));
+        assert!(!version_is_newer("1.2.1a", "1.2.1-a"));
+        assert!(version_is_newer("1.2.1b", "1.2.1a"));
+        assert!(version_is_newer("1.2.2", "1.2.1a"));
+        assert!(version_is_newer("1.2.2", "v1.2.1"));
+        assert!(!version_is_newer("1.2.1", "1.2.1a"));
+        assert!(!version_is_newer("1.2.1", "1.2.1"));
+        assert!(!version_is_newer("1.2.1a", "1.2.2"));
+    }
+
+    #[test]
+    fn letter_release_is_kept_when_github_marks_it_stable() {
+        let list = vec![
+            serde_json::json!({ "tag_name": "v1.2.1", "draft": false, "prerelease": false }),
+            serde_json::json!({ "tag_name": "v1.2.1a", "draft": false, "prerelease": false }),
+            serde_json::json!({ "tag_name": "v1.3.0-rc", "draft": false, "prerelease": true }),
+            serde_json::json!({ "tag_name": "v1.2.0", "draft": true, "prerelease": false }),
+        ];
+        let picked = select_update_release(&list).expect("stable release");
+        assert_eq!(picked["tag_name"], "v1.2.1a");
+        assert_eq!(release_is_beta(200, Some(picked)), Some(false));
     }
 }

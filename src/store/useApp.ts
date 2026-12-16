@@ -1,6 +1,7 @@
 import { create } from "zustand";
-import { api, onEvent } from "../lib/api";
+import { api, listenEvent } from "../lib/api";
 import { explain, t } from "../lib/i18n";
+import { isSuspended } from "../lib/presence";
 import { readStoredTheme, writeStoredTheme } from "../lib/theme";
 import { readCachedBeta, sameAppVersion, writeCachedBeta } from "../lib/version";
 import type { ExitInfo, ImportConfigurationPayload, ImportResult, Language, PingResult, ServerView, SettingsPatch, SpeedSample, Tab, Traffic, UiState } from "../types";
@@ -12,6 +13,9 @@ interface Toast {
 }
 
 const SUBSCRIPTION_STORAGE_KEY = "fluxtun.subscriptionAutoUpdate";
+const LOG_LIMIT = 250;
+const SAMPLE_LIMIT = 48;
+let visibleRefresh = false;
 
 function readStoredSubscriptionAutoUpdate(): boolean | null {
   try {
@@ -71,7 +75,7 @@ const initial: UiState = {
     coreFound: false,
     activeCoreEngine: "",
   },
-  appVersion: "1.2.1a",
+  appVersion: "1.2.2",
 };
 
 interface AppStore {
@@ -117,6 +121,7 @@ interface AppStore {
   patchSettings: (patch: SettingsPatch) => Promise<void>;
   refreshReleaseChannel: () => Promise<void>;
   refreshExit: () => Promise<void>;
+  refreshVisible: () => Promise<void>;
   clearLogs: () => Promise<void>;
   relaunch: () => Promise<void>;
 }
@@ -272,9 +277,26 @@ export const useApp = create<AppStore>((set, get) => ({
       set({ isBeta: readCachedBeta(version) });
     }
   },
+  refreshVisible: async () => {
+    if (visibleRefresh) return;
+    visibleRefresh = true;
+    try {
+      const next = await api.getState();
+      set((store) => ({
+        state: {
+          ...next,
+          servers: carryPings(store.state.servers, next.servers),
+        },
+      }));
+    } catch {
+      return;
+    } finally {
+      visibleRefresh = false;
+    }
+  },
   boot: async () => {
     const unsubs: Array<() => void> = [];
-    unsubs.push(await onEvent<UiState>("core-state", (next) => {
+    unsubs.push(listenEvent<UiState>("core-state", (next) => {
       if (next.connection.error?.includes("need_admin")) get().setAdmin(true);
       const previousVersion = get().state.appVersion;
       set((store) => {
@@ -298,7 +320,7 @@ export const useApp = create<AppStore>((set, get) => ({
         void get().refreshReleaseChannel();
       }
     }));
-    unsubs.push(await onEvent<boolean>("overlay-visibility-changed", (visible) => {
+    unsubs.push(listenEvent<boolean>("overlay-visibility-changed", (visible) => {
       set((store) => ({
         state: {
           ...store.state,
@@ -306,14 +328,14 @@ export const useApp = create<AppStore>((set, get) => ({
         },
       }));
     }));
-    unsubs.push(await onEvent<string>("core-log", (line) => {
-      set((store) => ({ logs: [...store.logs, line].slice(-1500) }));
+    unsubs.push(listenEvent<string>("core-log", (line) => {
+      set((store) => ({ logs: [...store.logs, line].slice(-LOG_LIMIT) }));
     }));
-    unsubs.push(await onEvent<string>("subscription-notice", (text) => {
+    unsubs.push(listenEvent<string>("subscription-notice", (text) => {
       const message = text.trim();
       if (message) get().pushToast(message);
     }));
-    unsubs.push(await onEvent<PingResult>("server-ping-updated", ({ serverId, pingMs }) => {
+    unsubs.push(listenEvent<PingResult>("server-ping-updated", ({ serverId, pingMs }) => {
       set((store) => ({
         pingingIds: store.pingingIds.filter((id) => id !== serverId),
         state: {
@@ -326,10 +348,11 @@ export const useApp = create<AppStore>((set, get) => ({
         },
       }));
     }));
-    unsubs.push(await onEvent("ping-all-finished", () => {
+    unsubs.push(listenEvent("ping-all-finished", () => {
       set({ pinging: false, pingingIds: [] });
     }));
-    unsubs.push(await onEvent<Traffic>("traffic", (traffic) => {
+    unsubs.push(listenEvent<Traffic>("traffic", (traffic) => {
+      if (isSuspended()) return;
       set((store) => {
         if (store.state.connection.status !== "connected") return { traffic };
         const now = Date.now();
@@ -339,7 +362,7 @@ export const useApp = create<AppStore>((set, get) => ({
           sampleAt: now,
           sessionUp: store.sessionUp + traffic.up * dt,
           sessionDown: store.sessionDown + traffic.down * dt,
-          samples: [...store.samples, { up: traffic.up, down: traffic.down }].slice(-48),
+          samples: [...store.samples, { up: traffic.up, down: traffic.down }].slice(-SAMPLE_LIMIT),
         };
       });
     }));
@@ -367,7 +390,7 @@ export const useApp = create<AppStore>((set, get) => ({
       set({
         ready: true,
         state: restored,
-        logs,
+        logs: logs.slice(-LOG_LIMIT),
         isBeta: readCachedBeta(restored.appVersion),
         traffic: state.connection.status === "connected" ? get().traffic : { up: 0, down: 0 },
       });

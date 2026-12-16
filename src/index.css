@@ -551,6 +551,15 @@ button {
   opacity: 0.62;
 }
 
+html.app-suspended .orb.on,
+html.app-suspended .orbit-rotor,
+html.app-suspended .ping-spinner,
+html.app-suspended .spinner,
+html.app-suspended .icon-spin,
+html.app-suspended .icon-busy {
+  animation-play-state: paused;
+}
+
 .connect-btn {
   position: relative;
   width: 82px;

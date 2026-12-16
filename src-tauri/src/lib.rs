@@ -74,6 +74,7 @@ pub fn run() {
             if std::env::args().any(|arg| arg == "--minimized") {
                 if let Some(window) = app.get_webview_window("main") {
                     let _ = window.hide();
+                    tray::note_visibility(app.handle(), false);
                 }
             }
             commands::sync_autostart(app.handle());
@@ -125,6 +126,7 @@ pub fn run() {
                 if close_to_tray {
                     api.prevent_close();
                     let _ = window.hide();
+                    tray::note_visibility(window.app_handle(), false);
                 }
             }
         });

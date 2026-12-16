@@ -1,14 +1,17 @@
 import { motion } from "framer-motion";
+import { useSuspended } from "../lib/presence";
 import { PowerIcon } from "./Icons";
 import type { ConnectionStatus } from "../types";
 
 export function ConnectButton({ status, onClick }: { status: ConnectionStatus; onClick: () => void }) {
   const on = status === "connected";
   const busy = status === "connecting";
+  const suspended = useSuspended();
+  const live = on && !suspended;
   return (
     <div className="connect-wrap">
       <div className={on ? "orb on" : "orb"} />
-      {on ? (
+      {live ? (
         <motion.span
           className="pulse-ring"
           animate={{ scale: [0.9, 1.16], opacity: [0.7, 0] }}
@@ -20,8 +23,8 @@ export function ConnectButton({ status, onClick }: { status: ConnectionStatus; o
         onClick={onClick}
         disabled={busy}
         whileTap={{ scale: 0.96 }}
-        animate={on ? { scale: [1, 1.035, 1] } : { scale: 1 }}
-        transition={on ? { duration: 2.4, repeat: Infinity, ease: "easeInOut" } : { duration: 0.2 }}
+        animate={live ? { scale: [1, 1.035, 1] } : { scale: 1 }}
+        transition={live ? { duration: 2.4, repeat: Infinity, ease: "easeInOut" } : { duration: 0.2 }}
         aria-label={on ? "Disconnect" : "Connect"}
       >
         <PowerIcon className="block m-0 shrink-0" />

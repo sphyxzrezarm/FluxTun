@@ -1,4 +1,5 @@
 import { useEffect, useRef } from "react";
+import { isSuspended, subscribePresence } from "../lib/presence";
 import type { Theme } from "../types";
 
 type Flake = {
@@ -96,17 +97,19 @@ export function SnowfallOverlay({ theme }: { theme: Theme }) {
     };
 
     const onVisibility = () => {
-      if (document.hidden) stop();
+      if (document.hidden || isSuspended()) stop();
       else start();
     };
 
     resize();
-    start();
+    onVisibility();
     window.addEventListener("resize", resize);
     document.addEventListener("visibilitychange", onVisibility);
+    const unsub = subscribePresence(onVisibility);
 
     return () => {
       stop();
+      unsub();
       window.removeEventListener("resize", resize);
       document.removeEventListener("visibilitychange", onVisibility);
     };

@@ -1,7 +1,6 @@
 [package]
 name = "fluxtun"
-# Product version is 1.2.1a. Cargo only accepts the semver spelling 1.2.1-a.
-version = "1.2.1-a"
+version = "1.2.2"
 edition = "2021"
 description = "FluxTun glassmorphism desktop client for sing-box"
 license = "MIT"

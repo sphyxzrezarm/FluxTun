@@ -16,6 +16,7 @@ import { AutopilotToast } from "./components/AutopilotToast";
 import { Toasts } from "./components/Toasts";
 import { isTauri } from "./lib/tauri";
 import { invoke } from "./lib/api";
+import { onWindowResume, startPresence } from "./lib/presence";
 import { hotkeyMatches } from "./lib/hotkey";
 import { readSnowfall, subscribeSnowfall } from "./lib/snowfall";
 import { useApp } from "./store/useApp";
@@ -42,6 +43,13 @@ export function App() {
     return () => window.removeEventListener("pointermove", handlePointerMove);
   }, []);
   const [conflicts, setConflicts] = useState<ConflictingApp[] | null>(null);
+
+  useEffect(() => {
+    onWindowResume(() => {
+      void useApp.getState().refreshVisible();
+    });
+    return startPresence();
+  }, []);
 
   useEffect(() => {
     document.body.classList.toggle("browser-preview", !isTauri());

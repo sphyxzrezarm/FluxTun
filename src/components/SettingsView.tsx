@@ -1,7 +1,8 @@
 import { useEffect, useState } from "react";
 import { emit } from "@tauri-apps/api/event";
 import { Check, Snowflake } from "lucide-react";
-import { invoke, onEvent } from "../lib/api";
+import { invoke, listenEvent } from "../lib/api";
+import { versionIsNewer } from "../lib/version";
 import { hotkeyFromEvent } from "../lib/hotkey";
 import { writeStoredTheme } from "../lib/theme";
 import { readSnowfall, writeSnowfall } from "../lib/snowfall";
@@ -35,13 +36,7 @@ export function SettingsView() {
   const [installing, setInstalling] = useState(false);
   const [snowfall, setSnowfall] = useState<boolean>(readSnowfall);
 
-  useEffect(() => {
-    let dispose = () => {};
-    void onEvent<UpdateProgress>("update-progress", setProgress).then((fn) => {
-      dispose = fn;
-    });
-    return () => dispose();
-  }, []);
+  useEffect(() => listenEvent<UpdateProgress>("update-progress", setProgress), []);
 
   const checkUpdates = async () => {
     setUpdateState("checking");
@@ -50,8 +45,9 @@ export function SettingsView() {
     const channel = useApp.getState().refreshReleaseChannel();
     try {
       const info = await invoke<UpdateInfo>("check_update");
-      setUpdate(info);
-      setUpdateState(info.available ? "available" : "current");
+      const available = info.available || versionIsNewer(info.latestVersion, info.currentVersion);
+      setUpdate({ ...info, available });
+      setUpdateState(available ? "available" : "current");
     } catch {
       setUpdateState("error");
     }

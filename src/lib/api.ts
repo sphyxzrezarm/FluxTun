@@ -66,7 +66,7 @@ const demo: UiState = {
     coreFound: true,
     activeCoreEngine: "",
   },
-  appVersion: "1.2.1a",
+  appVersion: "1.2.2",
 };
 
 let mock = structuredClone(demo);
@@ -119,7 +119,7 @@ async function mockInvoke<T>(command: string, args?: Record<string, unknown>): P
         error: null,
         activeCoreEngine: mock.settings.coreEngine === "xray" ? "xray" : "sing-box",
       };
-      logs = [...logs, "INFO outbound connection established"];
+      logs = [...logs, "INFO outbound connection established"].slice(-250);
       emit("core-log", logs[logs.length - 1]);
       publish();
       window.clearInterval(trafficTimer);
@@ -314,6 +314,26 @@ export async function onEvent<T>(name: string, handler: (payload: T) => void): P
   const unlisten = await listen<T>(name, (event) => handler(event.payload));
   return () => {
     unlisten();
+  };
+}
+
+export function listenEvent<T>(name: string, handler: (payload: T) => void): () => void {
+  let alive = true;
+  let unlisten: (() => void) | undefined;
+  void onEvent<T>(name, (payload) => {
+    if (alive) handler(payload);
+  }).then((stop) => {
+    if (!alive) {
+      stop();
+      return;
+    }
+    unlisten = stop;
+  });
+  return () => {
+    alive = false;
+    const stop = unlisten;
+    unlisten = undefined;
+    stop?.();
   };
 }
 

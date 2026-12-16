@@ -1,10 +1,9 @@
 import { useEffect, useRef, useState, type CSSProperties } from "react";
-import { listen } from "@tauri-apps/api/event";
 import { getCurrentWindow, LogicalSize } from "@tauri-apps/api/window";
 import { AnimatePresence, motion } from "framer-motion";
 import { Gamepad2, Lock, Unlock } from "lucide-react";
 
-import { api, invoke, onEvent } from "../lib/api";
+import { api, invoke, listenEvent } from "../lib/api";
 import { isTauri } from "../lib/tauri";
 import { formatRate } from "../lib/format";
 import { t } from "../lib/i18n";
@@ -103,29 +102,20 @@ export function OverlayPill() {
     };
     window.addEventListener("storage", onStorage);
 
-    let unlistenTheme = () => {};
-    void listen<Theme>("theme-changed", (event) => {
-      apply(event.payload);
-    }).then((fn) => {
-      unlistenTheme = fn;
-    });
+    const stopTheme = listenEvent<Theme>("theme-changed", apply);
 
     return () => {
       active = false;
       window.removeEventListener("storage", onStorage);
-      unlistenTheme();
+      stopTheme();
     };
   }, []);
 
   useEffect(() => {
-    let stop = () => {};
-    void onEvent<VpnTelemetry>("vpn-telemetry", (payload) => {
+    return listenEvent<VpnTelemetry>("vpn-telemetry", (payload) => {
       if (!payload) return;
       setData(payload);
-    }).then((unlisten) => {
-      stop = unlisten;
     });
-    return () => stop();
   }, []);
 
   useEffect(() => {

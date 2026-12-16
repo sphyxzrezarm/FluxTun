@@ -1,6 +1,6 @@
 import { AnimatePresence, motion } from "framer-motion";
 import { useEffect, useState } from "react";
-import { onEvent, invoke } from "../lib/api";
+import { listenEvent, invoke } from "../lib/api";
 import { t } from "../lib/i18n";
 import { useApp } from "../store/useApp";
 
@@ -22,10 +22,8 @@ export function AutopilotToast() {
   const current = queue[0];
 
   useEffect(() => {
-    let active = true;
-    const unlisten: Array<() => void> = [];
-    void onEvent<{ domain: string; offline?: boolean }>("autopilot-detect", (payload) => {
-      if (!active || !payload?.domain) return;
+    const stopDetect = listenEvent<{ domain: string; offline?: boolean }>("autopilot-detect", (payload) => {
+      if (!payload?.domain) return;
       setQueue((prev) =>
         prev.some((item) => item.domain === payload.domain)
           ? prev
@@ -38,20 +36,14 @@ export function AutopilotToast() {
               },
             ],
       );
-    }).then((off) => {
-      if (active) unlisten.push(off);
-      else off();
     });
-    void onEvent<{ domain: string; auto?: boolean; offline?: boolean }>("autopilot-healed", (payload) => {
-      if (!active || !payload?.domain) return;
+    const stopHealed = listenEvent<{ domain: string; auto?: boolean; offline?: boolean }>("autopilot-healed", (payload) => {
+      if (!payload?.domain) return;
       setHealed({ id: `${Date.now()}-${payload.domain}`, domain: payload.domain });
-    }).then((off) => {
-      if (active) unlisten.push(off);
-      else off();
     });
     return () => {
-      active = false;
-      unlisten.forEach((off) => off());
+      stopDetect();
+      stopHealed();
     };
   }, []);
 

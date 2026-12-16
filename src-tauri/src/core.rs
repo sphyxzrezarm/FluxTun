@@ -9,7 +9,7 @@ use std::sync::{Arc, Mutex};
 use std::thread;
 use std::time::{Duration, Instant};
 
-use tauri::{AppHandle, Manager};
+use tauri::{AppHandle, Emitter, Manager};
 
 use crate::models::{now_millis, Traffic};
 
@@ -19,6 +19,7 @@ static SPEED_UP: std::sync::atomic::AtomicU64 = std::sync::atomic::AtomicU64::ne
 static SPEED_DOWN: std::sync::atomic::AtomicU64 = std::sync::atomic::AtomicU64::new(0);
 static ACTIVE_PID: AtomicU32 = AtomicU32::new(0);
 static ACTIVE_XRAY: AtomicBool = AtomicBool::new(false);
+static TRAFFIC_BUSY: AtomicBool = AtomicBool::new(false);
 
 pub fn note_speed(up: u64, down: u64) {
     SPEED_UP.store(up, Ordering::Relaxed);
@@ -28,7 +29,7 @@ pub fn note_speed(up: u64, down: u64) {
 pub fn last_speed() -> (u64, u64) {
     (SPEED_UP.load(Ordering::Relaxed), SPEED_DOWN.load(Ordering::Relaxed))
 }
-const MAX_LOGS: usize = 1500;
+const MAX_LOGS: usize = 250;
 
 pub struct Hooks {
     pub on_log: Arc<dyn Fn(String) + Send + Sync>,
@@ -412,22 +413,36 @@ fn failure_line(lines: &[String]) -> String {
 fn traffic_loop(app: AppHandle, flag: Arc<AtomicBool>) {
     let mut previous: Option<(Instant, u64, u64)> = None;
     loop {
-        if !flag.load(Ordering::Relaxed) {
-            previous = None;
-            thread::sleep(Duration::from_millis(400));
+        if TRAFFIC_BUSY.swap(true, Ordering::AcqRel) {
+            thread::sleep(Duration::from_millis(200));
             continue;
         }
-        if !ACTIVE_XRAY.load(Ordering::Relaxed) && read_traffic(&app, &flag).is_ok() {
+        let connected = flag.load(Ordering::Relaxed);
+        if !connected {
             previous = None;
-            continue;
+        } else if !ACTIVE_XRAY.load(Ordering::Relaxed) && read_traffic(&app, &flag).is_ok() {
+            previous = None;
+        } else {
+            sample_process_traffic(&app, &mut previous);
         }
-        sample_process_traffic(&app, &mut previous);
-        thread::sleep(Duration::from_millis(1000));
+        TRAFFIC_BUSY.store(false, Ordering::Release);
+        let pause = if flag.load(Ordering::Relaxed) { 1000 } else { 400 };
+        thread::sleep(Duration::from_millis(pause));
     }
 }
 
+fn emit_main_traffic(app: &AppHandle, traffic: Traffic) {
+    let hidden = app
+        .get_webview_window("main")
+        .and_then(|window| window.is_visible().ok())
+        == Some(false);
+    if hidden {
+        return;
+    }
+    let _ = app.emit("traffic", traffic);
+}
+
 fn sample_process_traffic(app: &AppHandle, previous: &mut Option<(Instant, u64, u64)>) {
-    use tauri::Emitter;
     let pid = ACTIVE_PID.load(Ordering::Relaxed);
     let Some((read, write)) = process_io(pid) else {
         *previous = None;
@@ -439,13 +454,12 @@ fn sample_process_traffic(app: &AppHandle, previous: &mut Option<(Instant, u64, 
         let down = (read.saturating_sub(last_read) as f64 / seconds).round() as u64;
         let up = (write.saturating_sub(last_write) as f64 / seconds).round() as u64;
         note_speed(up, down);
-        let _ = app.emit("traffic", Traffic { up, down });
+        emit_main_traffic(app, Traffic { up, down });
     }
     *previous = Some((now, read, write));
 }
 
 fn read_traffic(app: &AppHandle, flag: &AtomicBool) -> Result<(), ()> {
-    use tauri::Emitter;
     let mut stream = TcpStream::connect_timeout(
         &"127.0.0.1:9090".parse().map_err(|_| ())?,
         Duration::from_secs(1),
@@ -481,7 +495,7 @@ fn read_traffic(app: &AppHandle, flag: &AtomicBool) -> Result<(), ()> {
                             let json = format!("{{{json}");
                             if let Ok(traffic) = serde_json::from_str::<Traffic>(&json) {
                                 note_speed(traffic.up, traffic.down);
-                                let _ = app.emit("traffic", traffic);
+                                emit_main_traffic(app, traffic);
                             }
                         }
                     }

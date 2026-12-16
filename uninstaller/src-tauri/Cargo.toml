@@ -1,6 +1,6 @@
 [package]
 name = "fluxtun-uninstaller"
-version = "1.2.1-a"
+version = "1.2.2"
 edition = "2021"
 description = "FluxTun glassmorphism uninstaller"
 license = "MIT"
