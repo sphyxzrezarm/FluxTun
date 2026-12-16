@@ -66,7 +66,7 @@ fn snapshot(app: &AppHandle) -> UiState {
             core_found: found,
             active_core,
         },
-        app_version: env!("CARGO_PKG_VERSION").into(),
+        app_version: app_version(),
     }
 }
 
@@ -113,6 +113,7 @@ fn hooks(app: &AppHandle) -> Hooks {
                 }
             };
             if should_emit {
+                crate::overlay::invalidate_exit(&exit_app);
                 emit_state(&exit_app);
             }
         }),
@@ -137,6 +138,7 @@ fn hooks(app: &AppHandle) -> Hooks {
                     session.core.status = "error".into();
                     session.core.error = Some(message.clone());
                     drop(session);
+                    crate::overlay::invalidate_exit(&ready_app);
                     emit_state(&ready_app);
                     return Err(message);
                 }
@@ -144,6 +146,7 @@ fn hooks(app: &AppHandle) -> Hooks {
             session.core.mark_connected(server_id);
             drop(session);
             emit_state(&ready_app);
+            crate::overlay::schedule_exit_lookup(ready_app.clone());
             Ok(())
         }),
     }
@@ -170,7 +173,7 @@ fn begin_connect(session: &mut Session, app: &AppHandle) -> Result<std::sync::mp
     autopilot.reset_runtime();
     let dir = store::data_dir();
     std::fs::create_dir_all(&dir).map_err(|error| error.to_string())?;
-    let (exe, config_path, listen_port) = if engine == "xray" {
+    let (exe, config_path, listen_port, socks_port) = if engine == "xray" {
         let exe = core::locate_xray(app).ok_or_else(|| {
             text(
                 &lang,
@@ -190,7 +193,7 @@ fn begin_connect(session: &mut Session, app: &AppHandle) -> Result<std::sync::mp
         let config_path = dir.join("xray_config.json");
         let body = serde_json::to_string_pretty(&plan.config).map_err(|error| error.to_string())?;
         std::fs::write(&config_path, body).map_err(|error| error.to_string())?;
-        (exe, config_path, plan.http_port)
+        (exe, config_path, plan.http_port, plan.socks_port)
     } else {
         let exe = core::locate_core(app).ok_or_else(|| {
             text(
@@ -209,10 +212,11 @@ fn begin_connect(session: &mut Session, app: &AppHandle) -> Result<std::sync::mp
         let config_path = dir.join("sing-box.json");
         let body = serde_json::to_string_pretty(&config).map_err(|error| error.to_string())?;
         std::fs::write(&config_path, body).map_err(|error| error.to_string())?;
-        (exe, config_path, crate::models::mixed_port(&settings))
+        let port = crate::models::mixed_port(&settings);
+        (exe, config_path, port, port)
     };
     let server_id = server.id.clone();
-    session.core.spawn(&exe, &config_path, &dir, &server_id, engine, listen_port, hooks(app))
+    session.core.spawn(&exe, &config_path, &dir, &server_id, engine, listen_port, socks_port, hooks(app))
 }
 
 async fn wait_for_launch(app: &AppHandle, rx: std::sync::mpsc::Receiver<()>) -> Result<UiState, String> {
@@ -320,6 +324,7 @@ pub async fn connect(app: AppHandle) -> Result<UiState, String> {
             }
         }
     };
+    crate::overlay::invalidate_exit(&app);
     emit_state(&app);
     wait_for_launch(&app, rx).await
 }
@@ -330,6 +335,7 @@ fn disconnect(app: AppHandle) -> Result<UiState, String> {
         let state = app.state::<AppState>();
         lock(&state.inner).core.stop();
     }
+    crate::overlay::invalidate_exit(&app);
     emit_state(&app);
     Ok(snapshot(&app))
 }
@@ -783,11 +789,16 @@ fn version_is_newer(latest: &str, current: &str) -> bool {
     false
 }
 
-fn app_version() -> String {
-    env!("CARGO_PKG_VERSION")
+pub fn app_version() -> String {
+    let raw = env!("CARGO_PKG_VERSION")
         .trim()
-        .trim_start_matches(|ch: char| ch == 'v' || ch == 'V')
-        .to_string()
+        .trim_start_matches(|ch: char| ch == 'v' || ch == 'V');
+    // Cargo rejects the letter suffix. `1.2.1-a` is the semver form of product version 1.2.1a.
+    if raw == "1.2.1-a" {
+        "1.2.1a".to_string()
+    } else {
+        raw.to_string()
+    }
 }
 
 fn release_is_beta(status: u16, body: Option<&serde_json::Value>) -> Option<bool> {
@@ -996,39 +1007,18 @@ struct ExitInfo {
 
 #[tauri::command]
 async fn exit_info(app: AppHandle) -> Result<Option<ExitInfo>, String> {
-    let (connected, port) = {
-        let state = app.state::<AppState>();
-        let session = lock(&state.inner);
-        (
-            session.core.status == "connected",
-            crate::models::mixed_port(&session.store.db.settings),
-        )
-    };
-    if !connected {
-        return Ok(None);
+    if let Some(hit) = crate::overlay::cached_exit(&app) {
+        return Ok(Some(exit_from_public(hit)));
     }
-    let proxy = reqwest::Proxy::all(format!("http://127.0.0.1:{port}")).map_err(|error| error.to_string())?;
-    let client = reqwest::Client::builder()
-        .proxy(proxy)
-        .timeout(Duration::from_secs(6))
-        .build()
-        .map_err(|error| error.to_string())?;
-    let body: serde_json::Value = client
-        .get("https://ipwho.is/")
-        .send()
-        .await
-        .map_err(|error| error.to_string())?
-        .json()
-        .await
-        .map_err(|error| error.to_string())?;
-    if body.get("success") == Some(&serde_json::Value::Bool(false)) {
-        return Err(body["message"].as_str().unwrap_or("lookup failed").to_string());
+    Ok(crate::overlay::probe_exit(&app).await.map(exit_from_public))
+}
+
+fn exit_from_public(hit: crate::overlay::PublicExit) -> ExitInfo {
+    ExitInfo {
+        ip: hit.ip,
+        country: hit.country,
+        code: hit.code,
     }
-    Ok(Some(ExitInfo {
-        ip: body["ip"].as_str().unwrap_or("").to_string(),
-        country: body["country"].as_str().unwrap_or("").to_string(),
-        code: body["country_code"].as_str().unwrap_or("").to_string(),
-    }))
 }
 
 #[tauri::command]

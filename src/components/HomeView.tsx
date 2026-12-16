@@ -242,6 +242,17 @@ function quickKey(server: ServerView): string {
   return `${displayName(server.name)}|${server.server.trim().toLowerCase()}:${server.port}`;
 }
 
+function isQuickStub(server: ServerView): boolean {
+  const name = displayName(server.name).trim();
+  const raw = server.name.trim();
+  const blob = `${raw} ${name}`;
+  if (/[⬇↓⤵️👇]/.test(blob)) return true;
+  if (/^⚠/.test(name) || /^⚠/.test(raw)) return true;
+  if (/резервн\w*\s+сервер/i.test(blob) || /reserve\s+servers?/i.test(blob)) return true;
+  const letters = blob.replace(/[^\p{L}\p{N}]/gu, "");
+  return letters.length < 2;
+}
+
 function quickPick(servers: ServerView[]): ServerView[] {
   const seen = new Set<string>();
   const unique: ServerView[] = [];
@@ -252,13 +263,26 @@ function quickPick(servers: ServerView[]): ServerView[] {
     seen.add(key);
     unique.push(item);
   }
-  const live = unique
-    .filter((item) => (item.pingMs ?? 0) > 0)
-    .sort((left, right) => (left.pingMs ?? 0) - (right.pingMs ?? 0));
-  if (live.length > 0) return live.slice(0, 4);
-  const pending = unique.filter((item) => item.pingMs == null);
-  if (pending.length > 0) return pending.slice(0, 4);
-  return unique.slice(0, 4);
+  const real = unique.filter((item) => !isQuickStub(item));
+  const pool = real.length >= 4 ? real : unique;
+  const ranked = pool.filter((item) => item.pingMs != null && item.pingMs > 0);
+  ranked.sort((left, right) => (left.pingMs ?? 0) - (right.pingMs ?? 0));
+  const picked: ServerView[] = [];
+  const used = new Set<string>();
+  for (const item of ranked) {
+    if (picked.length >= 4) break;
+    picked.push(item);
+    used.add(item.id);
+  }
+  if (picked.length < 4) {
+    for (const item of pool) {
+      if (picked.length >= 4) break;
+      if (used.has(item.id)) continue;
+      picked.push(item);
+      used.add(item.id);
+    }
+  }
+  return picked;
 }
 
 function QuickRow({

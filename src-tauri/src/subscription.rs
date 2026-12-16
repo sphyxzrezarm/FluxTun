@@ -52,7 +52,7 @@ pub struct FetchedSubscription {
 }
 
 pub fn fluxtun_user_agent() -> String {
-    format!("FluxTun/{} (Windows; sing-box)", env!("CARGO_PKG_VERSION"))
+    format!("FluxTun/{} (Windows; sing-box)", crate::commands::app_version())
 }
 
 pub fn user_agent_header(mode: &str, custom: &str) -> String {

@@ -185,33 +185,6 @@ export function SettingsView() {
               <Switch label={t(lang, "closeToTray")} on={settings.closeToTray} onChange={(closeToTray) => void patch({ closeToTray })} />
             </div>
             <div className="settings-divider ml-4 mr-0" />
-            <div className="settings-row px-4 py-3.5">
-              <div className="mb-2 text-[14px] font-medium leading-[1.35] tracking-[-0.01em]">{t(lang, "overlayTitle")}</div>
-              <Switch
-                label={t(lang, "overlayShow")}
-                on={settings.overlayEnabled}
-                onChange={() => {
-                  void invoke("set_overlay_visible", { visible: !settings.overlayEnabled });
-                }}
-              />
-              <div className="mb-2 mt-3 text-[12.5px] leading-[1.35] tracking-[-0.005em]" style={{ color: "var(--muted)" }}>{t(lang, "overlayHotkey")}</div>
-              <OverlayHotkey
-                value={settings.overlayHotkey || "Alt+V"}
-                lang={lang}
-                onSave={(overlayHotkey) => void patch({ overlayHotkey })}
-              />
-              <div className="mt-3">
-                <Switch
-                  label={t(lang, "overlayHotkeyLock")}
-                  on={Boolean(settings.hotkeyLocked)}
-                  onChange={(hotkeyLocked) => void patch({ hotkeyLocked })}
-                />
-                <p className="mt-1.5 text-[12px] leading-[1.35] tracking-[-0.005em]" style={{ color: "var(--muted)" }}>
-                  {t(lang, "overlayHotkeyLockHint")}
-                </p>
-              </div>
-            </div>
-            <div className="settings-divider ml-4 mr-0" />
             <div className="settings-row px-4 py-3.5 core-engine-setting">
               <div className="mb-2 text-[14px] font-medium leading-[1.35] tracking-[-0.01em]">{t(lang, "coreEngine")}</div>
               <GlassSelect
@@ -259,6 +232,43 @@ export function SettingsView() {
                   </div>
                 </label>
               ) : null}
+            </div>
+          </div>
+        </section>
+
+        <section className="mt-4">
+          <div className="settings-section-title px-1 pb-2 text-[12px] font-semibold leading-[1.3] tracking-[-0.005em]" style={{ color: "var(--muted)", opacity: 0.85 }}>
+            {t(lang, "overlayTitle")}
+          </div>
+          <div className="settings-card rounded-[18px] overflow-hidden">
+            <div className="settings-row px-4 py-3.5">
+              <Switch
+                label={t(lang, "overlayShow")}
+                on={settings.overlayEnabled}
+                onChange={() => {
+                  void invoke("set_overlay_visible", { visible: !settings.overlayEnabled });
+                }}
+              />
+            </div>
+            <div className="settings-divider ml-4 mr-0" />
+            <div className="settings-row px-4 py-3.5">
+              <div className="mb-2 text-[14px] font-medium leading-[1.35] tracking-[-0.01em]">{t(lang, "overlayHotkey")}</div>
+              <OverlayHotkey
+                value={settings.overlayHotkey || "Alt+V"}
+                lang={lang}
+                onSave={(overlayHotkey) => void patch({ overlayHotkey })}
+              />
+            </div>
+            <div className="settings-divider ml-4 mr-0" />
+            <div className="settings-row px-4 py-3.5">
+              <Switch
+                label={t(lang, "overlayHotkeyLock")}
+                on={Boolean(settings.hotkeyLocked)}
+                onChange={(hotkeyLocked) => void patch({ hotkeyLocked })}
+              />
+              <p className="mt-1.5 text-[12px] leading-[1.35] tracking-[-0.005em]" style={{ color: "var(--muted)" }}>
+                {t(lang, "overlayHotkeyLockHint")}
+              </p>
             </div>
           </div>
         </section>

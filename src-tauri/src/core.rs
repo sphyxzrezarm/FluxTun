@@ -45,6 +45,8 @@ pub struct Core {
     pub logs: VecDeque<String>,
     /// Local HTTP inbound the system proxy should use.
     pub listen_port: u16,
+    /// Local SOCKS5 inbound. Same as `listen_port` for sing-box mixed.
+    pub socks_port: u16,
     /// `sing-box` or `xray`.
     pub engine: String,
     pid: Option<u32>,
@@ -63,6 +65,7 @@ impl Core {
             error: None,
             logs: VecDeque::new(),
             listen_port: 0,
+            socks_port: 0,
             engine: String::new(),
             pid: None,
             generation: 0,
@@ -110,6 +113,7 @@ impl Core {
         self.connected_at = None;
         self.error = None;
         self.listen_port = 0;
+        self.socks_port = 0;
         self.engine.clear();
         note_speed(0, 0);
         let _ = crate::system_proxy::disable();
@@ -143,6 +147,7 @@ impl Core {
         server_id: &str,
         engine: &str,
         listen_port: u16,
+        socks_port: u16,
         hooks: Hooks,
     ) -> Result<Receiver<()>, String> {
         if self.pid.is_some() || self.status == "connected" || self.status == "connecting" {
@@ -153,6 +158,7 @@ impl Core {
         self.generation = self.generation.wrapping_add(1);
         let generation = self.generation;
         self.listen_port = listen_port;
+        self.socks_port = socks_port;
         self.engine = engine.to_string();
         let _ = std::fs::create_dir_all(work_dir);
 

@@ -26,14 +26,30 @@ static RECORDING: AtomicBool = AtomicBool::new(false);
 static HOTKEY_LOCKED: AtomicBool = AtomicBool::new(false);
 static LAST_TOGGLE_MS: AtomicU64 = AtomicU64::new(0);
 static LOOKUP: AtomicBool = AtomicBool::new(false);
-static EXIT: Mutex<ExitCache> = Mutex::new(ExitCache { ip: String::new(), code: String::new(), at: None });
+static EXIT_GEN: AtomicU64 = AtomicU64::new(1);
+static EXIT: Mutex<ExitCache> = Mutex::new(ExitCache {
+    ip: String::new(),
+    code: String::new(),
+    country: String::new(),
+    at: None,
+    attempted: None,
+});
 static REBIND_REPLY: Mutex<Option<mpsc::Sender<Result<(), String>>>> = Mutex::new(None);
 static REBIND_SPEC: Mutex<Option<String>> = Mutex::new(None);
 
 struct ExitCache {
     ip: String,
     code: String,
+    country: String,
     at: Option<Instant>,
+    attempted: Option<Instant>,
+}
+
+#[derive(Clone)]
+pub struct PublicExit {
+    pub ip: String,
+    pub country: String,
+    pub code: String,
 }
 
 #[derive(Clone, Serialize)]
@@ -318,55 +334,288 @@ fn telemetry(app: &AppHandle) -> VpnTelemetry {
     }
 }
 
-fn refresh_exit(app: &AppHandle) {
-    let (connected, port) = {
-        let state = app.state::<AppState>();
-        let session = commands::lock(&state.inner);
-        let port = if session.core.listen_port != 0 {
-            session.core.listen_port
-        } else {
-            mixed_port(&session.store.db.settings)
-        };
-        (session.core.status == "connected", port)
-    };
-    if !connected {
-        if let Ok(mut cache) = EXIT.lock() {
-            cache.ip.clear();
-            cache.code.clear();
-            cache.at = None;
-        }
-        return;
-    }
-    let fresh = EXIT.lock().ok().and_then(|cache| cache.at).is_some_and(|at| at.elapsed() < Duration::from_secs(15));
-    if fresh || LOOKUP.swap(true, Ordering::AcqRel) {
-        return;
-    }
-    thread::spawn(move || {
-        let found = tauri::async_runtime::block_on(lookup_exit(port));
-        if let Ok(mut cache) = EXIT.lock() {
-            cache.at = Some(Instant::now());
-            if let Some((ip, code)) = found {
-                cache.ip = ip;
-                cache.code = code;
-            }
-        }
-        LOOKUP.store(false, Ordering::Release);
-    });
+struct TunnelPorts {
+    connected: bool,
+    http_port: u16,
+    socks_port: u16,
+    tun: bool,
 }
 
-async fn lookup_exit(port: u16) -> Option<(String, String)> {
-    let proxy = reqwest::Proxy::all(format!("http://127.0.0.1:{port}")).ok()?;
-    let client = reqwest::Client::builder().proxy(proxy).timeout(Duration::from_secs(6)).build().ok()?;
-    let body: serde_json::Value = client.get("https://ipwho.is/").send().await.ok()?.json().await.ok()?;
+fn tunnel_ports(app: &AppHandle) -> TunnelPorts {
+    let state = app.state::<AppState>();
+    let session = commands::lock(&state.inner);
+    let http_port = if session.core.listen_port != 0 {
+        session.core.listen_port
+    } else {
+        mixed_port(&session.store.db.settings)
+    };
+    let socks_port = if session.core.socks_port != 0 {
+        session.core.socks_port
+    } else {
+        http_port
+    };
+    TunnelPorts {
+        connected: session.core.status == "connected",
+        http_port,
+        socks_port,
+        tun: session.store.db.settings.mode == "tun",
+    }
+}
+
+fn clear_exit_cache(cache: &mut ExitCache) {
+    cache.ip.clear();
+    cache.code.clear();
+    cache.country.clear();
+    cache.at = None;
+    cache.attempted = None;
+}
+
+pub fn invalidate_exit(app: &AppHandle) {
+    EXIT_GEN.fetch_add(1, Ordering::AcqRel);
+    LOOKUP.store(false, Ordering::Release);
+    if let Ok(mut cache) = EXIT.lock() {
+        clear_exit_cache(&mut cache);
+    }
+    publish(app);
+}
+
+pub fn schedule_exit_lookup(app: AppHandle) {
+    if LOOKUP.swap(true, Ordering::AcqRel) {
+        return;
+    }
+    let generation = EXIT_GEN.load(Ordering::Acquire);
+    let delay = EXIT.lock().map(|cache| cache.ip.is_empty()).unwrap_or(true);
+    thread::spawn(move || lookup_loop(app, generation, delay));
+}
+
+pub fn cached_exit(app: &AppHandle) -> Option<PublicExit> {
+    if !tunnel_ports(app).connected {
+        return None;
+    }
+    let cache = EXIT.lock().ok()?;
+    if cache.ip.is_empty() {
+        return None;
+    }
+    Some(PublicExit {
+        ip: cache.ip.clone(),
+        country: cache.country.clone(),
+        code: cache.code.clone(),
+    })
+}
+
+pub async fn probe_exit(app: &AppHandle) -> Option<PublicExit> {
+    let ports = tunnel_ports(app);
+    if !ports.connected {
+        return None;
+    }
+    let hit = probe_tunnel(&ports).await?;
+    if !tunnel_ports(app).connected {
+        return None;
+    }
+    remember_exit(&hit);
+    publish(app);
+    Some(hit)
+}
+
+fn lookup_loop(app: AppHandle, generation: u64, delay: bool) {
+    if delay {
+        thread::sleep(Duration::from_millis(1000));
+    }
+    if !same_generation(generation) {
+        release_lookup(generation);
+        return;
+    }
+    let waits: &[u64] = if delay { &[0, 700, 1500, 2600] } else { &[0] };
+    for (index, wait) in waits.iter().copied().enumerate() {
+        if index > 0 {
+            thread::sleep(Duration::from_millis(wait));
+        }
+        if !same_generation(generation) {
+            release_lookup(generation);
+            return;
+        }
+        let ports = tunnel_ports(&app);
+        if !ports.connected {
+            release_lookup(generation);
+            return;
+        }
+        if let Some(hit) = tauri::async_runtime::block_on(probe_tunnel(&ports)) {
+            if !same_generation(generation) || !tunnel_ports(&app).connected {
+                release_lookup(generation);
+                return;
+            }
+            remember_exit(&hit);
+            publish(&app);
+            release_lookup(generation);
+            return;
+        }
+    }
+    if same_generation(generation) {
+        if let Ok(mut cache) = EXIT.lock() {
+            cache.attempted = Some(Instant::now());
+        }
+    }
+    release_lookup(generation);
+}
+
+fn same_generation(generation: u64) -> bool {
+    EXIT_GEN.load(Ordering::Acquire) == generation
+}
+
+fn release_lookup(generation: u64) {
+    if same_generation(generation) {
+        LOOKUP.store(false, Ordering::Release);
+    }
+}
+
+fn remember_exit(hit: &PublicExit) {
+    if let Ok(mut cache) = EXIT.lock() {
+        cache.ip = hit.ip.clone();
+        cache.code = hit.code.clone();
+        cache.country = hit.country.clone();
+        cache.at = Some(Instant::now());
+        cache.attempted = Some(Instant::now());
+    }
+}
+
+fn refresh_exit(app: &AppHandle) {
+    let ports = tunnel_ports(app);
+    if !ports.connected {
+        let dirty = EXIT
+            .lock()
+            .map(|cache| !cache.ip.is_empty() || cache.at.is_some())
+            .unwrap_or(false);
+        if dirty {
+            EXIT_GEN.fetch_add(1, Ordering::AcqRel);
+            LOOKUP.store(false, Ordering::Release);
+            if let Ok(mut cache) = EXIT.lock() {
+                clear_exit_cache(&mut cache);
+            }
+        }
+        return;
+    }
+    if LOOKUP.load(Ordering::Acquire) {
+        return;
+    }
+    let due = EXIT
+        .lock()
+        .map(|cache| {
+            if cache.ip.is_empty() {
+                cache.attempted.map(|at| at.elapsed() >= Duration::from_secs(4)).unwrap_or(true)
+            } else {
+                cache.at.map(|at| at.elapsed() >= Duration::from_secs(20)).unwrap_or(true)
+            }
+        })
+        .unwrap_or(true);
+    if due {
+        schedule_exit_lookup(app.clone());
+    }
+}
+
+async fn probe_tunnel(ports: &TunnelPorts) -> Option<PublicExit> {
+    if !ports.connected {
+        return None;
+    }
+    let http = proxy_client(&format!("http://127.0.0.1:{}", ports.http_port), ports.http_port != 0);
+    let socks = if ports.socks_port != 0 && ports.socks_port != ports.http_port {
+        proxy_client(&format!("socks5h://127.0.0.1:{}", ports.socks_port), true)
+    } else {
+        None
+    };
+    let direct = if ports.tun { direct_client() } else { None };
+    for url in ["https://ipwho.is/", "https://ipinfo.io/json"] {
+        if let Some(hit) = ask_json(http.as_ref(), url).await {
+            return Some(hit);
+        }
+        if let Some(hit) = ask_json(socks.as_ref(), url).await {
+            return Some(hit);
+        }
+        if let Some(hit) = ask_json(direct.as_ref(), url).await {
+            return Some(hit);
+        }
+    }
+    if let Some(hit) = ask_trace(http.as_ref()).await {
+        return Some(hit);
+    }
+    if let Some(hit) = ask_trace(socks.as_ref()).await {
+        return Some(hit);
+    }
+    ask_trace(direct.as_ref()).await
+}
+
+fn proxy_client(proxy_url: &str, enabled: bool) -> Option<reqwest::Client> {
+    if !enabled {
+        return None;
+    }
+    let proxy = reqwest::Proxy::all(proxy_url).ok()?;
+    exit_client(Some(proxy), false)
+}
+
+fn direct_client() -> Option<reqwest::Client> {
+    exit_client(None, true)
+}
+
+fn exit_client(proxy: Option<reqwest::Proxy>, bare: bool) -> Option<reqwest::Client> {
+    let mut builder = reqwest::Client::builder()
+        .timeout(Duration::from_secs(4))
+        .connect_timeout(Duration::from_secs(2))
+        .user_agent(concat!("FluxTun/", env!("CARGO_PKG_VERSION")));
+    if let Some(proxy) = proxy {
+        builder = builder.proxy(proxy);
+    } else if bare {
+        builder = builder.no_proxy();
+    }
+    builder.build().ok()
+}
+
+async fn ask_json(client: Option<&reqwest::Client>, url: &str) -> Option<PublicExit> {
+    let client = client?;
+    let response = client.get(url).send().await.ok()?;
+    if !response.status().is_success() {
+        return None;
+    }
+    parse_public_exit(&response.json().await.ok()?)
+}
+
+async fn ask_trace(client: Option<&reqwest::Client>) -> Option<PublicExit> {
+    let client = client?;
+    let response = client.get("https://1.1.1.1/cdn-cgi/trace").send().await.ok()?;
+    if !response.status().is_success() {
+        return None;
+    }
+    let text = response.text().await.ok()?;
+    let ip = text.lines().find_map(|line| line.strip_prefix("ip="))?.trim().to_string();
+    if ip.parse::<std::net::IpAddr>().is_err() {
+        return None;
+    }
+    let code = text
+        .lines()
+        .find_map(|line| line.strip_prefix("loc="))
+        .unwrap_or("")
+        .trim()
+        .to_string();
+    let code = if code.len() == 2 { code.to_uppercase() } else { String::new() };
+    Some(PublicExit { ip, country: String::new(), code })
+}
+
+fn parse_public_exit(body: &serde_json::Value) -> Option<PublicExit> {
     if body.get("success") == Some(&serde_json::Value::Bool(false)) {
         return None;
     }
     let ip = body.get("ip").and_then(|value| value.as_str()).unwrap_or("").trim().to_string();
-    if ip.is_empty() {
+    if ip.parse::<std::net::IpAddr>().is_err() {
         return None;
     }
-    let code = body.get("country_code").and_then(|value| value.as_str()).unwrap_or("").to_string();
-    Some((ip, code))
+    let country_code = body.get("country_code").and_then(|value| value.as_str()).unwrap_or("").trim().to_string();
+    let country_field = body.get("country").and_then(|value| value.as_str()).unwrap_or("").trim().to_string();
+    let (code, country) = if country_code.len() == 2 {
+        (country_code.to_uppercase(), country_field)
+    } else if country_field.len() == 2 && country_field.chars().all(|ch| ch.is_ascii_alphabetic()) {
+        (country_field.to_uppercase(), String::new())
+    } else {
+        (String::new(), country_field)
+    };
+    Some(PublicExit { ip, country, code })
 }
 
 /// The overlay page owns the window size. Placement keeps the current window at the top-right corner.
@@ -656,5 +905,26 @@ mod tests {
         assert_eq!(virtual_key("~"), Some(0xC0));
         assert_eq!(virtual_key("-"), Some(0xBD));
         assert_eq!(virtual_key("["), Some(0xDB));
+    }
+
+    #[test]
+    fn parses_public_exit_payloads() {
+        let who = serde_json::json!({
+            "success": true,
+            "ip": "203.0.113.8",
+            "country": "Germany",
+            "country_code": "de"
+        });
+        let hit = parse_public_exit(&who).unwrap();
+        assert_eq!(hit.ip, "203.0.113.8");
+        assert_eq!(hit.code, "DE");
+        assert_eq!(hit.country, "Germany");
+        assert!(parse_public_exit(&serde_json::json!({"success": false, "ip": "203.0.113.8"})).is_none());
+        let info = parse_public_exit(&serde_json::json!({"ip": "198.51.100.4", "country": "JP"})).unwrap();
+        assert_eq!(info.code, "JP");
+        assert!(info.country.is_empty());
+        let ipify = parse_public_exit(&serde_json::json!({"ip": "192.0.2.10"})).unwrap();
+        assert_eq!(ipify.ip, "192.0.2.10");
+        assert!(parse_public_exit(&serde_json::json!({"ip": "not-an-ip"})).is_none());
     }
 }
