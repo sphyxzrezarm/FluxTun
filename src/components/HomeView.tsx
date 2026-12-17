@@ -12,6 +12,8 @@ import { isSuspended, subscribePresence } from "../lib/presence";
 import { useApp } from "../store/useApp";
 import type { ServerView } from "../types";
 
+const noPings: number[] = [];
+
 export function HomeView() {
   const state = useApp((store) => store.state);
   const traffic = useApp((store) => store.traffic);
@@ -337,7 +339,7 @@ function QuickRow({
   onSelect: () => void;
   onMenu: (x: number, y: number) => void;
 }) {
-  const samples = useApp((store) => store.pingHistory[server.id] ?? []);
+  const samples = useApp((store) => store.pingHistory[server.id] ?? noPings);
   return (
     <button
       className={selected ? "quick-row glass selected min-h-[54px] min-w-0 py-2.5 px-3.5" : "quick-row glass min-h-[54px] min-w-0 py-2.5 px-3.5"}

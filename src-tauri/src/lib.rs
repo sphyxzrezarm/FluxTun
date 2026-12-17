@@ -25,8 +25,6 @@ use commands::{AppState, Session};
 pub fn run() {
     let builder = tauri::Builder::default()
         .plugin(tauri_plugin_shell::init())
-        .plugin(tauri_plugin_updater::Builder::new().build())
-        .plugin(tauri_plugin_process::init())
         .manage(AppState {
             inner: std::sync::Mutex::new(Session {
                 store: store::Store::load(),
@@ -62,6 +60,7 @@ pub fn run() {
                     }
                 });
             }
+            commands::clear_stale_update();
             let _ = system_proxy::recover();
             {
                 let state = app.state::<AppState>();

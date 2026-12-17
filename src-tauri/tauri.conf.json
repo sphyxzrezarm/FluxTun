@@ -58,7 +58,6 @@
   },
   "bundle": {
     "active": true,
-    "createUpdaterArtifacts": true,
     "targets": ["nsis"],
     "resources": {
       "resources/sing-box.exe": "resources/sing-box.exe",
@@ -73,14 +72,5 @@
       "icons/128x128@2x.png",
       "icons/icon.ico"
     ]
-  },
-  "plugins": {
-    "updater": {
-      "pubkey": "dW50cnVzdGVkIGNvbW1lbnQ6IG1pbmlzaWduIHB1YmxpYyBrZXk6IDQ3QkY2Nzk5MTZERUY0MjIKUldRaTlONFdtV2UvUjhrMUlLcmNZMnJBTFFaem15WWF6dFBjcTl3WGJzN3VidmVhbUpnUXhqb2wK",
-      "endpoints": ["https://github.com/sphyxzrezarm/FluxTun/releases/latest/download/latest.json"],
-      "windows": {
-        "installMode": "passive"
-      }
-    }
   }
 }

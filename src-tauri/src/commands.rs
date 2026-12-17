@@ -319,20 +319,33 @@ fn disconnect(app: AppHandle) -> Result<UiState, String> {
     Ok(snapshot(&app))
 }
 
-#[tauri::command]
-fn prepare_update(app: AppHandle) -> Result<(), String> {
+fn update_download_dir() -> std::path::PathBuf {
+    let base = std::env::var_os("LOCALAPPDATA")
+        .map(std::path::PathBuf::from)
+        .filter(|path| !path.as_os_str().is_empty())
+        .unwrap_or_else(std::env::temp_dir);
+    base.join("FluxTun").join("updates")
+}
+
+pub fn clear_stale_update() {
+    let dir = update_download_dir();
+    for name in ["FluxTun-Setup.exe", "FluxTun-Setup.tmp"] {
+        let _ = std::fs::remove_file(dir.join(name));
+    }
+    let temp = std::env::temp_dir();
+    for name in ["FluxTun-Setup.exe", "FluxTun-Setup.tmp"] {
+        let _ = std::fs::remove_file(temp.join(name));
+    }
+}
+
+fn stop_for_update(app: &AppHandle) {
     {
         let state = app.state::<AppState>();
         lock(&state.inner).core.stop();
     }
     let _ = crate::system_proxy::disable();
-    let temp = std::env::temp_dir();
-    for name in ["FluxTun-Setup.exe", "FluxTun-Setup.tmp"] {
-        let _ = std::fs::remove_file(temp.join(name));
-    }
-    crate::overlay::invalidate_exit(&app);
-    emit_state(&app);
-    Ok(())
+    crate::overlay::invalidate_exit(app);
+    emit_state(app);
 }
 
 #[tauri::command]
@@ -752,7 +765,6 @@ async fn update_settings(app: AppHandle, patch: SettingsPatch) -> Result<UiState
 
 const RELEASE_TAG_API: &str = "https://api.github.com/repos/sphyxzrezarm/FluxTun/releases/tags/v";
 
-#[cfg(test)]
 fn parse_app_version(value: &str) -> [u64; 4] {
     let raw = value
         .trim()
@@ -796,17 +808,14 @@ fn parse_app_version(value: &str) -> [u64; 4] {
     [parts[0], parts[1], parts[2], suffix]
 }
 
-#[cfg(test)]
 fn version_is_newer(latest: &str, current: &str) -> bool {
     parse_app_version(latest) > parse_app_version(current)
 }
 
-#[cfg(test)]
 fn release_flag(item: &serde_json::Value, key: &str) -> bool {
     item.get(key).and_then(|value| value.as_bool()).unwrap_or(false)
 }
 
-#[cfg(test)]
 fn select_update_release(list: &[serde_json::Value]) -> Option<&serde_json::Value> {
     list.iter()
         .filter(|item| !release_flag(item, "draft") && !release_flag(item, "prerelease"))
@@ -888,6 +897,167 @@ async fn release_channel() -> ReleaseChannel {
         version,
         is_beta: release_is_beta(status, body.as_ref()),
     }
+}
+
+#[derive(serde::Serialize)]
+#[serde(rename_all = "camelCase")]
+struct UpdateInfo {
+    current_version: String,
+    latest_version: String,
+    tag_name: String,
+    body: String,
+    download_url: Option<String>,
+    available: bool,
+    prerelease: bool,
+}
+
+#[derive(Clone, serde::Serialize)]
+#[serde(rename_all = "camelCase")]
+struct UpdateProgress {
+    downloaded: u64,
+    total: u64,
+}
+
+const RELEASES_API: &str = "https://api.github.com/repos/sphyxzrezarm/FluxTun/releases?per_page=10";
+const UPDATE_LIMIT: u64 = 512 * 1024 * 1024;
+
+#[tauri::command]
+async fn check_update(app: AppHandle) -> Result<UpdateInfo, String> {
+    let lang = current_lang(&app);
+    let client = reqwest::Client::builder()
+        .user_agent("FluxTun")
+        .timeout(Duration::from_secs(15))
+        .build()
+        .map_err(|error| error.to_string())?;
+    let releases: serde_json::Value = client
+        .get(RELEASES_API)
+        .header("Accept", "application/vnd.github+json")
+        .send()
+        .await
+        .map_err(|error| error.to_string())?
+        .error_for_status()
+        .map_err(|error| error.to_string())?
+        .json()
+        .await
+        .map_err(|error| error.to_string())?;
+    let list = releases
+        .as_array()
+        .ok_or_else(|| text(&lang, "Некорректный ответ GitHub", "Invalid GitHub response"))?;
+    let release = select_update_release(list)
+        .ok_or_else(|| text(&lang, "Релизы не найдены", "No releases found"))?;
+    let tag_name = release
+        .get("tag_name")
+        .and_then(|value| value.as_str())
+        .unwrap_or("")
+        .trim()
+        .to_string();
+    if tag_name.is_empty() {
+        return Err(text(&lang, "В релизе нет номера версии", "The release has no version tag"));
+    }
+    let latest_version = tag_name
+        .trim_start_matches(|ch: char| ch == 'v' || ch == 'V')
+        .to_string();
+    let body = release
+        .get("body")
+        .and_then(|value| value.as_str())
+        .unwrap_or("")
+        .trim()
+        .to_string();
+    let download_url = release
+        .get("assets")
+        .and_then(|value| value.as_array())
+        .and_then(|assets| {
+            assets.iter().find(|asset| {
+                asset.get("name").and_then(|value| value.as_str()) == Some("FluxTun-Setup.exe")
+            })
+        })
+        .and_then(|asset| asset.get("browser_download_url").and_then(|value| value.as_str()))
+        .map(str::to_string);
+    let prerelease = release
+        .get("prerelease")
+        .and_then(|value| value.as_bool())
+        .unwrap_or(false);
+    let current_version = app_version();
+    let available = version_is_newer(&latest_version, &current_version);
+    if available && download_url.is_none() {
+        return Err(text(
+            &lang,
+            "В релизе нет установщика FluxTun-Setup.exe",
+            "The release has no FluxTun-Setup.exe installer",
+        ));
+    }
+    Ok(UpdateInfo {
+        current_version,
+        latest_version,
+        tag_name,
+        body,
+        download_url,
+        available,
+        prerelease,
+    })
+}
+
+#[tauri::command]
+async fn install_update(app: AppHandle, url: String) -> Result<(), String> {
+    let lang = current_lang(&app);
+    let url = url.trim().to_string();
+    let allowed = url.starts_with("https://github.com/")
+        || url.starts_with("https://objects.githubusercontent.com/")
+        || url.starts_with("https://release-assets.githubusercontent.com/");
+    if !allowed {
+        return Err(text(&lang, "Некорректная ссылка на обновление", "Invalid update link"));
+    }
+    let client = reqwest::Client::builder()
+        .user_agent("FluxTun")
+        .timeout(Duration::from_secs(900))
+        .build()
+        .map_err(|error| error.to_string())?;
+    let mut response = client
+        .get(&url)
+        .send()
+        .await
+        .map_err(|error| error.to_string())?
+        .error_for_status()
+        .map_err(|error| error.to_string())?;
+    let total = response.content_length().unwrap_or(0);
+    if total > UPDATE_LIMIT {
+        return Err(text(&lang, "Установщик обновления слишком большой", "The update installer is too large"));
+    }
+    let dir = update_download_dir();
+    std::fs::create_dir_all(&dir).map_err(|error| error.to_string())?;
+    let path = dir.join("FluxTun-Setup.exe");
+    let partial = dir.join("FluxTun-Setup.tmp");
+    let mut file = std::fs::File::create(&partial).map_err(|error| error.to_string())?;
+    let mut downloaded = 0u64;
+    let mut reported = 0u64;
+    let _ = app.emit("update-progress", UpdateProgress { downloaded, total });
+    {
+        use std::io::Write;
+        while let Some(chunk) = response.chunk().await.map_err(|error| error.to_string())? {
+            downloaded += chunk.len() as u64;
+            if downloaded > UPDATE_LIMIT {
+                drop(file);
+                let _ = std::fs::remove_file(&partial);
+                return Err(text(&lang, "Установщик обновления слишком большой", "The update installer is too large"));
+            }
+            file.write_all(&chunk).map_err(|error| error.to_string())?;
+            if downloaded - reported >= 512 * 1024 || (total > 0 && downloaded == total) {
+                reported = downloaded;
+                let _ = app.emit("update-progress", UpdateProgress { downloaded, total });
+            }
+        }
+        file.flush().map_err(|error| error.to_string())?;
+    }
+    drop(file);
+    let _ = std::fs::remove_file(&path);
+    std::fs::rename(&partial, &path).map_err(|error| error.to_string())?;
+    stop_for_update(&app);
+    std::process::Command::new(&path)
+        .spawn()
+        .map_err(|error| error.to_string())?;
+    std::thread::sleep(Duration::from_millis(300));
+    app.exit(0);
+    Ok(())
 }
 
 #[derive(serde::Serialize)]
@@ -1324,7 +1494,8 @@ pub fn bind(builder: tauri::Builder<tauri::Wry>) -> tauri::Builder<tauri::Wry> {
         update_settings,
         exit_info,
         release_channel,
-        prepare_update,
+        check_update,
+        install_update,
         relaunch_admin,
         open_external,
         set_overlay_visible,

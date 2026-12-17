@@ -12,6 +12,8 @@ import { t } from "../lib/i18n";
 import { useApp } from "../store/useApp";
 import type { Language, ServerView, Subscription } from "../types";
 
+const noPings: number[] = [];
+
 const COLLAPSED_STORAGE_KEY = "fluxtun.subscriptions.collapsed";
 
 function readCollapsedIds(): Set<string> {
@@ -375,7 +377,7 @@ function ServerRow({
 
 function PingBadge({ server, onPing, pingLabel }: { server: ServerView; onPing: () => void; pingLabel: string }) {
   const busy = useApp((store) => store.pingingIds.includes(server.id));
-  const samples = useApp((store) => store.pingHistory[server.id] ?? []);
+  const samples = useApp((store) => store.pingHistory[server.id] ?? noPings);
   const live = server.pingMs != null && server.pingMs > 0;
   return (
     <button className={`ping ${busy && !live ? "none" : pingTone(server.pingMs)}`} onClick={onPing} title={pingLabel}>

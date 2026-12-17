@@ -1,9 +1,8 @@
-import { useEffect, useRef, useState } from "react";
+import { useEffect, useState } from "react";
 import { emit } from "@tauri-apps/api/event";
-import { check, type Update } from "@tauri-apps/plugin-updater";
 import { Check, Snowflake } from "lucide-react";
-import { invoke } from "../lib/api";
-import { isTauri } from "../lib/tauri";
+import { invoke, listenEvent } from "../lib/api";
+import { versionIsNewer } from "../lib/version";
 import { hotkeyFromEvent } from "../lib/hotkey";
 import { writeStoredTheme } from "../lib/theme";
 import { readSnowfall, writeSnowfall } from "../lib/snowfall";
@@ -12,7 +11,7 @@ import { GlassSelect } from "./GlassSelect";
 import { Switch } from "./Switch";
 import { t } from "../lib/i18n";
 import { useApp } from "../store/useApp";
-import type { Accent, Language, Settings, Theme } from "../types";
+import type { Accent, Language, Settings, Theme, UpdateInfo, UpdateProgress } from "../types";
 
 const accents: Array<{ id: Accent; color: string }> = [
   { id: "violet", color: "#8b7cff" },
@@ -32,11 +31,12 @@ export function SettingsView() {
   const lang = settings.language;
 
   const [updateState, setUpdateState] = useState<"idle" | "checking" | "current" | "available" | "error">("idle");
-  const [update, setUpdate] = useState<{ version: string; body: string } | null>(null);
-  const [progress, setProgress] = useState<{ downloaded: number; total: number } | null>(null);
+  const [update, setUpdate] = useState<UpdateInfo | null>(null);
+  const [progress, setProgress] = useState<UpdateProgress | null>(null);
   const [installing, setInstalling] = useState(false);
   const [snowfall, setSnowfall] = useState<boolean>(readSnowfall);
-  const pendingUpdate = useRef<Update | null>(null);
+
+  useEffect(() => listenEvent<UpdateProgress>("update-progress", setProgress), []);
 
   const checkUpdates = async () => {
     setUpdateState("checking");
@@ -44,52 +44,21 @@ export function SettingsView() {
     setProgress(null);
     const channel = useApp.getState().refreshReleaseChannel();
     try {
-      if (!isTauri()) {
-        setUpdateState("current");
-        return;
-      }
-      const found = await check();
-      if (!found) {
-        pendingUpdate.current?.close();
-        pendingUpdate.current = null;
-        setUpdateState("current");
-        return;
-      }
-      pendingUpdate.current?.close();
-      pendingUpdate.current = found;
-      setUpdate({ version: found.version, body: found.body ?? "" });
-      setUpdateState("available");
+      const info = await invoke<UpdateInfo>("check_update");
+      const available = info.available || versionIsNewer(info.latestVersion, info.currentVersion);
+      setUpdate({ ...info, available });
+      setUpdateState(available ? "available" : "current");
     } catch {
       setUpdateState("error");
-    } finally {
-      await channel;
     }
+    await channel;
   };
 
   const installUpdate = async () => {
-    const found = pendingUpdate.current;
-    if (!found) return;
+    if (!update?.downloadUrl) return;
     setInstalling(true);
-    setProgress({ downloaded: 0, total: 0 });
-    let downloaded = 0;
     try {
-      await found.download((event) => {
-        if (event.event === "Started") {
-          setProgress({ downloaded: 0, total: event.data.contentLength ?? 0 });
-        } else if (event.event === "Progress") {
-          downloaded += event.data.chunkLength;
-          setProgress((current) => ({ downloaded, total: current?.total ?? 0 }));
-        } else if (event.event === "Finished") {
-          setProgress((current) => ({
-            downloaded: current?.total || downloaded,
-            total: current?.total ?? downloaded,
-          }));
-        }
-      });
-      await invoke("prepare_update");
-      await found.install();
-      const { relaunch } = await import("@tauri-apps/plugin-process");
-      await relaunch();
+      await invoke("install_update", { url: update.downloadUrl });
     } catch {
       setInstalling(false);
       setUpdateState("error");
@@ -341,7 +310,10 @@ export function SettingsView() {
                 <div className="update-card mt-3">
                   <div className="flex items-center justify-between gap-3">
                     <span className="text-[14px] font-semibold tracking-[-0.01em]" style={{ fontVariantNumeric: "tabular-nums" }}>
-                      {t(lang, "updateAvailable")}: <AppVersion version={update.version} isBeta={false} />
+                      {t(lang, "updateAvailable")}: <AppVersion version={update.latestVersion} isBeta={update.prerelease} />
+                    </span>
+                    <span className="text-[12px]" style={{ color: "var(--muted)", fontVariantNumeric: "tabular-nums" }}>
+                      {update.tagName}
                     </span>
                   </div>
                   {update.body ? (

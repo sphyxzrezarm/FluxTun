@@ -17,8 +17,6 @@
     "core:window:allow-set-skip-taskbar",
     "core:event:default",
     "core:tray:default",
-    "shell:allow-open",
-    "updater:default",
-    "process:allow-restart"
+    "shell:allow-open"
   ]
 }

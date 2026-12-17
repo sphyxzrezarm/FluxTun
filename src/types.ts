@@ -107,6 +107,21 @@ export interface ReleaseChannel {
   isBeta: boolean | null;
 }
 
+export interface UpdateInfo {
+  currentVersion: string;
+  latestVersion: string;
+  tagName: string;
+  body: string;
+  downloadUrl: string | null;
+  available: boolean;
+  prerelease: boolean;
+}
+
+export interface UpdateProgress {
+  downloaded: number;
+  total: number;
+}
+
 export interface ConflictingApp {
   name: string;
   processName: string;

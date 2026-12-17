@@ -1,4 +1,4 @@
-import type { ExitInfo, ImportConfigurationPayload, ImportResult, ReleaseChannel, SettingsPatch, Traffic, UiState } from "../types";
+import type { ExitInfo, ImportConfigurationPayload, ImportResult, ReleaseChannel, SettingsPatch, Traffic, UiState, UpdateInfo } from "../types";
 import { isTauri } from "./tauri";
 
 type Handler = (payload: unknown) => void;
@@ -242,12 +242,20 @@ async function mockInvoke<T>(command: string, args?: Record<string, unknown>): P
       publish();
       return undefined as T;
     }
+    case "check_update":
+      return {
+        currentVersion: mock.appVersion,
+        latestVersion: mock.appVersion,
+        tagName: `v${mock.appVersion}`,
+        body: "",
+        downloadUrl: null,
+        available: false,
+        prerelease: false,
+      } as T;
     case "release_channel":
       return { version: mock.appVersion, isBeta: null } as T;
-    case "prepare_update":
-      mock.connection = { ...mock.connection, status: "disconnected", connectedAt: null, serverId: null, error: null };
-      publish();
-      return undefined as T;
+    case "install_update":
+      throw new Error("preview");
     case "relaunch_admin":
       throw new Error("preview");
     default:
@@ -323,8 +331,9 @@ export const api = {
   pingAll: () => invoke<UiState>("ping_all"),
   pingServer: (id: string) => invoke<UiState>("ping_server", { id }),
   updateSettings: (patch: SettingsPatch) => invoke<UiState>("update_settings", { patch }),
+  checkUpdate: () => invoke<UpdateInfo>("check_update"),
   releaseChannel: () => invoke<ReleaseChannel>("release_channel"),
-  prepareUpdate: () => invoke<void>("prepare_update"),
+  installUpdate: (url: string) => invoke<void>("install_update", { url }),
   setOverlayVisible: (visible: boolean) => invoke<void>("set_overlay_visible", { visible }),
   exitInfo: () => invoke<ExitInfo | null>("exit_info"),
   relaunchAdmin: () => invoke<void>("relaunch_admin"),
