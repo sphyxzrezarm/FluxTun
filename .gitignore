@@ -21,6 +21,7 @@ src-tauri/resources/*.exe
 src-tauri/resources/*.dll
 src-tauri/resources/*.dat
 .DS_Store
+*.key
 *.log
 .idea
 .vscode

@@ -1,8 +1,9 @@
-import { useEffect, useState } from "react";
+import { useEffect, useRef, useState } from "react";
 import { emit } from "@tauri-apps/api/event";
+import { check, type Update } from "@tauri-apps/plugin-updater";
 import { Check, Snowflake } from "lucide-react";
-import { invoke, listenEvent } from "../lib/api";
-import { versionIsNewer } from "../lib/version";
+import { invoke } from "../lib/api";
+import { isTauri } from "../lib/tauri";
 import { hotkeyFromEvent } from "../lib/hotkey";
 import { writeStoredTheme } from "../lib/theme";
 import { readSnowfall, writeSnowfall } from "../lib/snowfall";
@@ -11,7 +12,7 @@ import { GlassSelect } from "./GlassSelect";
 import { Switch } from "./Switch";
 import { t } from "../lib/i18n";
 import { useApp } from "../store/useApp";
-import type { Accent, Language, Settings, Theme, UpdateInfo, UpdateProgress } from "../types";
+import type { Accent, Language, Settings, Theme } from "../types";
 
 const accents: Array<{ id: Accent; color: string }> = [
   { id: "violet", color: "#8b7cff" },
@@ -31,12 +32,11 @@ export function SettingsView() {
   const lang = settings.language;
 
   const [updateState, setUpdateState] = useState<"idle" | "checking" | "current" | "available" | "error">("idle");
-  const [update, setUpdate] = useState<UpdateInfo | null>(null);
-  const [progress, setProgress] = useState<UpdateProgress | null>(null);
+  const [update, setUpdate] = useState<{ version: string; body: string } | null>(null);
+  const [progress, setProgress] = useState<{ downloaded: number; total: number } | null>(null);
   const [installing, setInstalling] = useState(false);
   const [snowfall, setSnowfall] = useState<boolean>(readSnowfall);
-
-  useEffect(() => listenEvent<UpdateProgress>("update-progress", setProgress), []);
+  const pendingUpdate = useRef<Update | null>(null);
 
   const checkUpdates = async () => {
     setUpdateState("checking");
@@ -44,21 +44,52 @@ export function SettingsView() {
     setProgress(null);
     const channel = useApp.getState().refreshReleaseChannel();
     try {
-      const info = await invoke<UpdateInfo>("check_update");
-      const available = info.available || versionIsNewer(info.latestVersion, info.currentVersion);
-      setUpdate({ ...info, available });
-      setUpdateState(available ? "available" : "current");
+      if (!isTauri()) {
+        setUpdateState("current");
+        return;
+      }
+      const found = await check();
+      if (!found) {
+        pendingUpdate.current?.close();
+        pendingUpdate.current = null;
+        setUpdateState("current");
+        return;
+      }
+      pendingUpdate.current?.close();
+      pendingUpdate.current = found;
+      setUpdate({ version: found.version, body: found.body ?? "" });
+      setUpdateState("available");
     } catch {
       setUpdateState("error");
+    } finally {
+      await channel;
     }
-    await channel;
   };
 
   const installUpdate = async () => {
-    if (!update?.downloadUrl) return;
+    const found = pendingUpdate.current;
+    if (!found) return;
     setInstalling(true);
+    setProgress({ downloaded: 0, total: 0 });
+    let downloaded = 0;
     try {
-      await invoke("install_update", { url: update.downloadUrl });
+      await found.download((event) => {
+        if (event.event === "Started") {
+          setProgress({ downloaded: 0, total: event.data.contentLength ?? 0 });
+        } else if (event.event === "Progress") {
+          downloaded += event.data.chunkLength;
+          setProgress((current) => ({ downloaded, total: current?.total ?? 0 }));
+        } else if (event.event === "Finished") {
+          setProgress((current) => ({
+            downloaded: current?.total || downloaded,
+            total: current?.total ?? downloaded,
+          }));
+        }
+      });
+      await invoke("prepare_update");
+      await found.install();
+      const { relaunch } = await import("@tauri-apps/plugin-process");
+      await relaunch();
     } catch {
       setInstalling(false);
       setUpdateState("error");
@@ -175,6 +206,13 @@ export function SettingsView() {
             <div className="settings-divider ml-4 mr-0" />
             <div className="settings-row px-4 py-3.5">
               <Switch label={t(lang, "connectOnStartup")} on={settings.autoConnect} onChange={(autoConnect) => void patch({ autoConnect })} />
+            </div>
+            <div className="settings-divider ml-4 mr-0" />
+            <div className="settings-row px-4 py-3.5">
+              <Switch label={t(lang, "autoFailover")} on={settings.autoFailover !== false} onChange={(autoFailover) => void patch({ autoFailover })} />
+              <p className="mt-1.5 text-[12px] leading-[1.35] tracking-[-0.005em]" style={{ color: "var(--muted)" }}>
+                {t(lang, "autoFailoverHint")}
+              </p>
             </div>
             <div className="settings-divider ml-4 mr-0" />
             <div className="settings-row px-4 py-3.5">
@@ -302,11 +340,8 @@ export function SettingsView() {
               {updateState === "available" && update ? (
                 <div className="update-card mt-3">
                   <div className="flex items-center justify-between gap-3">
-                    <span className="text-[14px] font-semibold tracking-[-0.01em]">
-                      {t(lang, "updateAvailable")}: <AppVersion version={update.latestVersion} isBeta={update.prerelease} />
-                    </span>
-                    <span className="text-[12px]" style={{ color: "var(--muted)", fontVariantNumeric: "tabular-nums" }}>
-                      {update.tagName}
+                    <span className="text-[14px] font-semibold tracking-[-0.01em]" style={{ fontVariantNumeric: "tabular-nums" }}>
+                      {t(lang, "updateAvailable")}: <AppVersion version={update.version} isBeta={false} />
                     </span>
                   </div>
                   {update.body ? (

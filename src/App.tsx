@@ -12,7 +12,6 @@ import { SettingsView } from "./components/SettingsView";
 import { Sidebar } from "./components/Sidebar";
 import { SnowfallOverlay } from "./components/SnowfallOverlay";
 import { TitleBar } from "./components/TitleBar";
-import { AutopilotToast } from "./components/AutopilotToast";
 import { Toasts } from "./components/Toasts";
 import { isTauri } from "./lib/tauri";
 import { invoke } from "./lib/api";
@@ -169,7 +168,6 @@ export function App() {
       <AddConfigurationModal />
       <ConflictWarningModal apps={conflicts} onDismiss={() => setConflicts(null)} />
       <Toasts />
-      <AutopilotToast />
     </div>
   );
 }

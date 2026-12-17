@@ -1236,11 +1236,33 @@ html.app-suspended .icon-busy {
   font-size: 12px;
   font-weight: 700;
   min-width: 58px;
+  gap: 6px;
   flex: none;
   display: inline-flex;
   align-items: center;
   justify-content: flex-end;
   text-align: right;
+}
+
+.ping-spark {
+  display: inline-flex;
+  align-items: flex-end;
+  gap: 1.5px;
+  width: 28px;
+  height: 14px;
+  flex: none;
+}
+
+.ping-spark i {
+  width: 2px;
+  border-radius: 1px;
+  display: block;
+  min-height: 2px;
+}
+
+.shell[data-theme="monochrome"] .ping-spark i {
+  box-shadow: none;
+  filter: none;
 }
 
 .ping-spinner {

@@ -3,6 +3,7 @@ import { api, listenEvent } from "../lib/api";
 import { explain, t } from "../lib/i18n";
 import { isSuspended } from "../lib/presence";
 import { readStoredTheme, writeStoredTheme } from "../lib/theme";
+import { displayName } from "../lib/format";
 import { readCachedBeta, sameAppVersion, writeCachedBeta } from "../lib/version";
 import type { ExitInfo, ImportConfigurationPayload, ImportResult, Language, PingResult, ServerView, SettingsPatch, SpeedSample, Tab, Traffic, UiState } from "../types";
 
@@ -15,6 +16,7 @@ interface Toast {
 const SUBSCRIPTION_STORAGE_KEY = "fluxtun.subscriptionAutoUpdate";
 const LOG_LIMIT = 250;
 const SAMPLE_LIMIT = 48;
+const PING_HISTORY = 8;
 let visibleRefresh = false;
 
 function readStoredSubscriptionAutoUpdate(): boolean | null {
@@ -63,6 +65,7 @@ const initial: UiState = {
     hotkeyLocked: false,
     deviceHwid: "",
     gameVoiceBooster: true,
+    autoFailover: true,
   },
   subscriptions: [],
   servers: [],
@@ -75,7 +78,7 @@ const initial: UiState = {
     coreFound: false,
     activeCoreEngine: "",
   },
-  appVersion: "1.2.2",
+  appVersion: "1.3.0",
 };
 
 interface AppStore {
@@ -96,6 +99,7 @@ interface AppStore {
   toasts: Toast[];
   pinging: boolean;
   pingingIds: string[];
+  pingHistory: Record<string, number[]>;
   isBeta: boolean;
   setTab: (tab: Tab) => void;
   setSheet: (open: boolean) => void;
@@ -221,6 +225,12 @@ async function guard(work: () => Promise<void>) {
   }
 }
 
+function rememberPing(history: Record<string, number[]>, id: string, pingMs: number | null | undefined) {
+  if (pingMs == null) return history;
+  const sample = pingMs > 0 ? pingMs : 0;
+  return { ...history, [id]: [...(history[id] ?? []), sample].slice(-PING_HISTORY) };
+}
+
 function toastImport(result: ImportResult) {
   const lang = language();
   useApp.getState().pushToast(
@@ -246,6 +256,7 @@ export const useApp = create<AppStore>((set, get) => ({
   toasts: [],
   pinging: false,
   pingingIds: [],
+  pingHistory: {},
   isBeta: readCachedBeta(initial.appVersion),
   setTab: (tab) => set({ tab, sheetOpen: false }),
   setSheet: (sheetOpen) => set({ sheetOpen }),
@@ -338,6 +349,7 @@ export const useApp = create<AppStore>((set, get) => ({
     unsubs.push(listenEvent<PingResult>("server-ping-updated", ({ serverId, pingMs }) => {
       set((store) => ({
         pingingIds: store.pingingIds.filter((id) => id !== serverId),
+        pingHistory: rememberPing(store.pingHistory, serverId, pingMs),
         state: {
           ...store.state,
           servers: store.state.servers.map((server) => {
@@ -350,6 +362,11 @@ export const useApp = create<AppStore>((set, get) => ({
     }));
     unsubs.push(listenEvent("ping-all-finished", () => {
       set({ pinging: false, pingingIds: [] });
+    }));
+    unsubs.push(listenEvent<{ serverId: string; serverName: string }>("server-failover", (payload) => {
+      const name = displayName(payload.serverName || "");
+      if (!name) return;
+      get().pushToast(t(language(), "failoverToast").replace("{name}", name));
     }));
     unsubs.push(listenEvent<Traffic>("traffic", (traffic) => {
       if (isSuspended()) return;
@@ -470,6 +487,7 @@ export const useApp = create<AppStore>((set, get) => ({
     try {
       const measured = await measureServerPing(id, STARTUP_PING_TRIES);
       set((store) => ({
+        pingHistory: rememberPing(store.pingHistory, id, measured ?? 0),
         state: {
           ...store.state,
           servers: store.state.servers.map((server) =>

@@ -10,7 +10,7 @@ use crate::models::{mixed_port, ServerNode, ServerSpec, Settings, TlsSpec, Trans
 /// not need a GeoIP database. Legacy DNS `address` servers were removed in
 /// 1.14, so resolvers are typed (`https` / `udp`) and user DNS is detoured
 /// through the proxy.
-pub fn build_config(server: &ServerNode, settings: &Settings, learned: &[String]) -> Result<Value, String> {
+pub fn build_config(server: &ServerNode, settings: &Settings) -> Result<Value, String> {
     if crate::parser::uses_unsupported_transport(&server.spec) {
         return Err("Ядро sing-box не поддерживает транспорт xhttp".into());
     }
@@ -33,7 +33,7 @@ pub fn build_config(server: &ServerNode, settings: &Settings, learned: &[String]
             { "type": "direct", "tag": "direct" }
         ],
         "route": {
-            "rules": route_rules(&split, server, learned, settings),
+            "rules": route_rules(&split, server, settings),
             "final": "proxy",
             "auto_detect_interface": true,
             "default_domain_resolver": "remote"
@@ -150,7 +150,7 @@ pub(crate) fn game_voice_split(settings: &Settings) -> (Vec<String>, Vec<String>
     (voice, games)
 }
 
-fn route_rules(split: &Split, server: &ServerNode, learned: &[String], settings: &Settings) -> Vec<Value> {
+fn route_rules(split: &Split, server: &ServerNode, settings: &Settings) -> Vec<Value> {
     let mut rules = vec![
         json!({ "action": "sniff" }),
         json!({ "protocol": "dns", "action": "hijack-dns" }),
@@ -169,11 +169,11 @@ fn route_rules(split: &Split, server: &ServerNode, learned: &[String], settings:
         rules.push(json!({ "domain": [endpoint], "action": "route", "outbound": "direct" }));
     }
     rules.push(json!({ "ip_is_private": true, "action": "route", "outbound": "direct" }));
+    if settings.mode == "tun" {
+        rules.push(json!({ "process_name": ["fluxtun.exe"], "action": "route", "outbound": "direct" }));
+    }
     if !split.proxy_processes.is_empty() {
         rules.push(json!({ "process_name": split.proxy_processes, "action": "route", "outbound": "proxy" }));
-    }
-    if let Some(rule) = crate::autopilot_commands::proxy_rule(learned) {
-        rules.push(rule);
     }
     if !split.domains.is_empty() {
         rules.push(json!({ "domain_suffix": split.domains, "action": "route", "outbound": "direct" }));
@@ -556,7 +556,7 @@ mod tests {
     use crate::parser::parse_share_link;
 
     fn sample_config(server: &ServerNode, settings: &Settings) -> Result<Value, String> {
-        build_config(server, settings, &[])
+        build_config(server, settings)
     }
 
     fn reality() -> ServerNode {
@@ -759,17 +759,6 @@ mod tests {
         assert_eq!(hy_cfg["outbounds"][0]["up_mbps"], 2000);
         assert!(hy_cfg["outbounds"][0].get("down_mbps").is_none());
         assert!(hy_cfg["outbounds"][0].get("flow").is_none());
-    }
-
-    #[test]
-    fn learned_domains_are_proxied_before_direct_suffixes() {
-        let cfg = build_config(&reality(), &prefs("system", true, "example.org"), &["discord.com".into()]).unwrap();
-        let rules = cfg["route"]["rules"].as_array().unwrap();
-        let proxy_at = rules.iter().position(|rule| rule["domain_suffix"][0] == "discord.com").unwrap();
-        let direct_at = rules.iter().position(|rule| rule["outbound"] == "direct" && rule["domain_suffix"].is_array()).unwrap();
-        assert!(proxy_at < direct_at);
-        assert_eq!(rules[proxy_at]["outbound"], "proxy");
-        assert_eq!(rules[proxy_at]["action"], "route");
     }
 
     #[test]

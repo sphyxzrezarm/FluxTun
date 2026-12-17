@@ -1,11 +1,10 @@
 mod apps;
-mod autopilot;
-mod autopilot_commands;
 mod commands;
 mod config_gen;
 mod conflicts;
 mod core;
 mod elevate;
+mod failover;
 mod models;
 mod overlay;
 mod parser;
@@ -26,13 +25,14 @@ use commands::{AppState, Session};
 pub fn run() {
     let builder = tauri::Builder::default()
         .plugin(tauri_plugin_shell::init())
+        .plugin(tauri_plugin_updater::Builder::new().build())
+        .plugin(tauri_plugin_process::init())
         .manage(AppState {
             inner: std::sync::Mutex::new(Session {
                 store: store::Store::load(),
                 core: core::Core::new(),
             }),
         })
-        .manage(autopilot::Autopilot::load(store::data_dir().join("autopilot.json")))
         .on_page_load(|webview, _payload| {
             if webview.label() != "overlay" {
                 return;
@@ -92,7 +92,7 @@ pub fn run() {
                 });
             }
             commands::spawn_subscription_refresh(app.handle().clone());
-            autopilot_commands::spawn_offline_detect(app.handle().clone());
+            failover::spawn(app.handle().clone());
             if commands::prepare_auto_connect(app.handle()) {
                 let handle = app.handle().clone();
                 tauri::async_runtime::spawn(async move {

@@ -33,6 +33,7 @@ export interface Settings {
   hotkeyLocked: boolean;
   deviceHwid: string;
   gameVoiceBooster: boolean;
+  autoFailover: boolean;
 }
 
 export interface Subscription {
@@ -101,24 +102,9 @@ export interface ImportConfigurationPayload {
   allowInsecure: boolean;
 }
 
-export interface UpdateInfo {
-  currentVersion: string;
-  latestVersion: string;
-  tagName: string;
-  body: string;
-  downloadUrl: string | null;
-  available: boolean;
-  prerelease: boolean;
-}
-
 export interface ReleaseChannel {
   version: string;
   isBeta: boolean | null;
-}
-
-export interface UpdateProgress {
-  downloaded: number;
-  total: number;
 }
 
 export interface ConflictingApp {
@@ -161,6 +147,7 @@ export interface SettingsPatch {
   overlayHotkey?: string;
   hotkeyLocked?: boolean;
   gameVoiceBooster?: boolean;
+  autoFailover?: boolean;
 }
 
 export interface ExitInfo {

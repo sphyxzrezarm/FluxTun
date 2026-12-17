@@ -7,6 +7,7 @@ import { ProviderCard, ProviderLinks, SubscriptionSummary } from "./ProviderCard
 import { useServerMenu } from "./ServerMenu";
 import { api } from "../lib/api";
 import { displayName, formatPing, pingTone } from "../lib/format";
+import { PingSparkline } from "./PingSparkline";
 import { t } from "../lib/i18n";
 import { useApp } from "../store/useApp";
 import type { Language, ServerView, Subscription } from "../types";
@@ -374,9 +375,11 @@ function ServerRow({
 
 function PingBadge({ server, onPing, pingLabel }: { server: ServerView; onPing: () => void; pingLabel: string }) {
   const busy = useApp((store) => store.pingingIds.includes(server.id));
+  const samples = useApp((store) => store.pingHistory[server.id] ?? []);
   const live = server.pingMs != null && server.pingMs > 0;
   return (
     <button className={`ping ${busy && !live ? "none" : pingTone(server.pingMs)}`} onClick={onPing} title={pingLabel}>
+      {samples.length > 0 ? <PingSparkline samples={samples} /> : null}
       {busy && !live ? (
         <i className="ping-spinner" />
       ) : live ? (

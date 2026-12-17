@@ -12,6 +12,10 @@ fn game_voice_booster_default() -> bool {
     true
 }
 
+fn auto_failover_default() -> bool {
+    true
+}
+
 fn ip_strategy_default() -> String {
     "auto".into()
 }
@@ -115,6 +119,9 @@ pub struct Settings {
     /// In TUN, voice apps use the proxy and listed games stay direct.
     #[serde(default = "game_voice_booster_default")]
     pub game_voice_booster: bool,
+    /// Switch to the fastest live server after the tunnel fails twice.
+    #[serde(default = "auto_failover_default")]
+    pub auto_failover: bool,
 }
 
 impl Default for Settings {
@@ -147,6 +154,7 @@ impl Default for Settings {
             overlay_hotkey: overlay_hotkey_default(),
             hotkey_locked: false,
             game_voice_booster: true,
+            auto_failover: true,
         }
     }
 }
@@ -180,6 +188,7 @@ pub struct SettingsPatch {
     pub overlay_hotkey: Option<String>,
     pub hotkey_locked: Option<bool>,
     pub game_voice_booster: Option<bool>,
+    pub auto_failover: Option<bool>,
 }
 
 #[derive(Debug, Clone, Serialize, Deserialize)]

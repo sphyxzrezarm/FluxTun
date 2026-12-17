@@ -126,6 +126,13 @@ fn routing_rules(server: &ServerNode, settings: &Settings) -> Vec<Value> {
         "outboundTag": "direct"
     })];
     rules.push(endpoint_rule(server));
+    if settings.mode == "tun" {
+        rules.push(json!({
+            "type": "field",
+            "process": ["fluxtun.exe"],
+            "outboundTag": "direct"
+        }));
+    }
     let mut domain_list = Vec::new();
     if settings.bypass_ru {
         domain_list.push("geosite:category-ru".to_string());

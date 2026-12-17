@@ -379,6 +379,9 @@ impl Store {
         if let Some(locked) = patch.hotkey_locked {
             settings.hotkey_locked = locked;
         }
+        if let Some(enabled) = patch.auto_failover {
+            settings.auto_failover = enabled;
+        }
         if let Some(enabled) = patch.game_voice_booster {
             if settings.game_voice_booster != enabled {
                 settings.game_voice_booster = enabled;
@@ -571,6 +574,9 @@ fn apply_user_config(db: &mut Database) -> bool {
     if let Some(enabled) = bool_field(&value, &["game_voice_booster", "gameVoiceBooster"]) {
         settings.game_voice_booster = enabled;
     }
+    if let Some(enabled) = bool_field(&value, &["auto_failover", "autoFailover"]) {
+        settings.auto_failover = enabled;
+    }
     true
 }
 
@@ -611,6 +617,7 @@ fn write_user_config(settings: &crate::models::Settings) -> Result<(), String> {
         "device_hwid": settings.device_hwid,
         "overlay_enabled": settings.overlay_enabled,
         "game_voice_booster": settings.game_voice_booster,
+        "auto_failover": settings.auto_failover,
     });
     let text = serde_json::to_string_pretty(&body).map_err(|error| error.to_string())?;
     fs::write(dir.join("config.json"), text).map_err(|error| error.to_string())

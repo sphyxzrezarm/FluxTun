@@ -1,6 +1,7 @@
 import { useEffect, useState } from "react";
 import { X } from "lucide-react";
 import { ConnectButton } from "./ConnectButton";
+import { PingSparkline } from "./PingSparkline";
 import { CountryFlag } from "./CountryFlag";
 import { ActivityIcon, ChevronRight, DownIcon, RefreshCwIcon, UpIcon } from "./Icons";
 import { Sparkline } from "./SpeedChart";
@@ -29,6 +30,7 @@ export function HomeView() {
   const pingingIds = useApp((store) => store.pingingIds);
   const pushToast = useApp((store) => store.pushToast);
   const lang = state.settings.language;
+  const pingHistory = useApp((store) => store.pingHistory);
   const status = state.connection.status;
   const server = state.servers.find((item) => item.id === state.settings.selectedServerId && !item.info);
   const [now, setNow] = useState(() => Date.now());
@@ -150,6 +152,7 @@ export function HomeView() {
             <span className="ml-auto flex shrink-0 items-center gap-2.5">
               {server ? (
                 <span className={`ping ${pingingIds.includes(server.id) && !(server.pingMs != null && server.pingMs > 0) ? "none" : pingTone(server.pingMs)}`}>
+                  {(pingHistory[server.id]?.length ?? 0) > 0 ? <PingSparkline samples={pingHistory[server.id]} /> : null}
                   {pingingIds.includes(server.id) && !(server.pingMs != null && server.pingMs > 0) ? (
                     <i className="ping-spinner" />
                   ) : server.pingMs != null && server.pingMs > 0 ? (
@@ -334,6 +337,7 @@ function QuickRow({
   onSelect: () => void;
   onMenu: (x: number, y: number) => void;
 }) {
+  const samples = useApp((store) => store.pingHistory[server.id] ?? []);
   return (
     <button
       className={selected ? "quick-row glass selected min-h-[54px] min-w-0 py-2.5 px-3.5" : "quick-row glass min-h-[54px] min-w-0 py-2.5 px-3.5"}
@@ -349,6 +353,7 @@ function QuickRow({
         <span className="block truncate text-xs" style={{ color: "var(--muted)" }}>{server.label}</span>
       </span>
       <span className={`ping ${busy ? "none" : pingTone(server.pingMs)}`}>
+        {samples.length > 0 ? <PingSparkline samples={samples} /> : null}
         {busy && !(server.pingMs != null && server.pingMs > 0) ? (
           <i className="ping-spinner" />
         ) : server.pingMs != null && server.pingMs > 0 ? (

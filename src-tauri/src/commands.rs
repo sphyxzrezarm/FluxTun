@@ -81,14 +81,7 @@ fn hooks(app: &AppHandle) -> Hooks {
                 let state = log_app.state::<AppState>();
                 lock(&state.inner).core.push_log(line.clone());
             }
-            let _ = log_app.emit("core-log", line.clone());
-            let autopilot = log_app.state::<crate::autopilot::Autopilot>();
-            if crate::autopilot_commands::handle_log_line(&log_app, &autopilot, &line) {
-                let app = log_app.clone();
-                tauri::async_runtime::spawn(async move {
-                    let _ = reload_running_core(app).await;
-                });
-            }
+            let _ = log_app.emit("core-log", line);
         }),
         on_exit: Arc::new(move |generation, code, detail| {
             let should_emit = {
@@ -169,9 +162,6 @@ fn begin_connect(session: &mut Session, app: &AppHandle) -> Result<std::sync::mp
         .ok_or_else(|| "no_server".to_string())?;
     let settings = session.store.db.settings.clone();
     let engine = choose_engine(&server, &settings);
-    let autopilot = app.state::<crate::autopilot::Autopilot>();
-    let learned = autopilot.learned_domains();
-    autopilot.reset_runtime();
     let dir = store::data_dir();
     std::fs::create_dir_all(&dir).map_err(|error| error.to_string())?;
     let (exe, config_path, listen_port, socks_port) = if engine == "xray" {
@@ -209,7 +199,7 @@ fn begin_connect(session: &mut Session, app: &AppHandle) -> Result<std::sync::mp
                 session.core.push_log(format!("wintun.dll: {}", dll.display()));
             }
         }
-        let config = build_config(&server, &settings, &learned)?;
+        let config = build_config(&server, &settings)?;
         let config_path = dir.join("sing-box.json");
         let body = serde_json::to_string_pretty(&config).map_err(|error| error.to_string())?;
         std::fs::write(&config_path, body).map_err(|error| error.to_string())?;
@@ -297,18 +287,6 @@ fn is_admin() -> bool {
     elevate::is_admin()
 }
 
-pub async fn reload_running_core(app: AppHandle) -> Result<(), String> {
-    let running = {
-        let state = app.state::<AppState>();
-        let session = lock(&state.inner);
-        session.core.status == "connected" || session.core.status == "connecting"
-    };
-    if running {
-        connect(app).await?;
-    }
-    Ok(())
-}
-
 #[tauri::command]
 pub async fn connect(app: AppHandle) -> Result<UiState, String> {
     let rx = {
@@ -339,6 +317,22 @@ fn disconnect(app: AppHandle) -> Result<UiState, String> {
     crate::overlay::invalidate_exit(&app);
     emit_state(&app);
     Ok(snapshot(&app))
+}
+
+#[tauri::command]
+fn prepare_update(app: AppHandle) -> Result<(), String> {
+    {
+        let state = app.state::<AppState>();
+        lock(&state.inner).core.stop();
+    }
+    let _ = crate::system_proxy::disable();
+    let temp = std::env::temp_dir();
+    for name in ["FluxTun-Setup.exe", "FluxTun-Setup.tmp"] {
+        let _ = std::fs::remove_file(temp.join(name));
+    }
+    crate::overlay::invalidate_exit(&app);
+    emit_state(&app);
+    Ok(())
 }
 
 #[tauri::command]
@@ -379,7 +373,7 @@ async fn set_mode(app: AppHandle, mode: String) -> Result<UiState, String> {
 }
 
 #[tauri::command]
-async fn select_server(app: AppHandle, id: String) -> Result<UiState, String> {
+pub(crate) async fn select_server(app: AppHandle, id: String) -> Result<UiState, String> {
     let running = {
         let state = app.state::<AppState>();
         let mut session = lock(&state.inner);
@@ -756,29 +750,9 @@ async fn update_settings(app: AppHandle, patch: SettingsPatch) -> Result<UiState
     }
 }
 
-#[derive(serde::Serialize)]
-#[serde(rename_all = "camelCase")]
-struct UpdateInfo {
-    current_version: String,
-    latest_version: String,
-    tag_name: String,
-    body: String,
-    download_url: Option<String>,
-    available: bool,
-    prerelease: bool,
-}
-
-#[derive(Clone, serde::Serialize)]
-#[serde(rename_all = "camelCase")]
-struct UpdateProgress {
-    downloaded: u64,
-    total: u64,
-}
-
-const RELEASES_API: &str = "https://api.github.com/repos/sphyxzrezarm/FluxTun/releases?per_page=10";
 const RELEASE_TAG_API: &str = "https://api.github.com/repos/sphyxzrezarm/FluxTun/releases/tags/v";
-const UPDATE_LIMIT: u64 = 512 * 1024 * 1024;
 
+#[cfg(test)]
 fn parse_app_version(value: &str) -> [u64; 4] {
     let raw = value
         .trim()
@@ -822,14 +796,17 @@ fn parse_app_version(value: &str) -> [u64; 4] {
     [parts[0], parts[1], parts[2], suffix]
 }
 
+#[cfg(test)]
 fn version_is_newer(latest: &str, current: &str) -> bool {
     parse_app_version(latest) > parse_app_version(current)
 }
 
+#[cfg(test)]
 fn release_flag(item: &serde_json::Value, key: &str) -> bool {
     item.get(key).and_then(|value| value.as_bool()).unwrap_or(false)
 }
 
+#[cfg(test)]
 fn select_update_release(list: &[serde_json::Value]) -> Option<&serde_json::Value> {
     list.iter()
         .filter(|item| !release_flag(item, "draft") && !release_flag(item, "prerelease"))
@@ -911,139 +888,6 @@ async fn release_channel() -> ReleaseChannel {
         version,
         is_beta: release_is_beta(status, body.as_ref()),
     }
-}
-
-#[tauri::command]
-async fn check_update(app: AppHandle) -> Result<UpdateInfo, String> {
-    let lang = current_lang(&app);
-    let client = reqwest::Client::builder()
-        .user_agent("FluxTun")
-        .timeout(Duration::from_secs(15))
-        .build()
-        .map_err(|error| error.to_string())?;
-    let releases: serde_json::Value = client
-        .get(RELEASES_API)
-        .header("Accept", "application/vnd.github+json")
-        .send()
-        .await
-        .map_err(|error| error.to_string())?
-        .error_for_status()
-        .map_err(|error| error.to_string())?
-        .json()
-        .await
-        .map_err(|error| error.to_string())?;
-    let list = releases
-        .as_array()
-        .ok_or_else(|| text(&lang, "Некорректный ответ GitHub", "Invalid GitHub response"))?;
-    let release = select_update_release(list)
-        .ok_or_else(|| text(&lang, "Релизы не найдены", "No releases found"))?;
-    let tag_name = release
-        .get("tag_name")
-        .and_then(|value| value.as_str())
-        .unwrap_or("")
-        .trim()
-        .to_string();
-    if tag_name.is_empty() {
-        return Err(text(&lang, "В релизе нет номера версии", "The release has no version tag"));
-    }
-    let latest_version = tag_name
-        .trim_start_matches(|ch: char| ch == 'v' || ch == 'V')
-        .to_string();
-    let body = release
-        .get("body")
-        .and_then(|value| value.as_str())
-        .unwrap_or("")
-        .trim()
-        .to_string();
-    let download_url = release
-        .get("assets")
-        .and_then(|value| value.as_array())
-        .and_then(|assets| {
-            assets
-                .iter()
-                .find(|asset| asset.get("name").and_then(|value| value.as_str()) == Some("FluxTun-Setup.exe"))
-        })
-        .and_then(|asset| asset.get("browser_download_url").and_then(|value| value.as_str()))
-        .map(str::to_string);
-    let prerelease = release
-        .get("prerelease")
-        .and_then(|value| value.as_bool())
-        .unwrap_or(false);
-    let current_version = app_version();
-    let available = version_is_newer(&latest_version, &current_version);
-    if available && download_url.is_none() {
-        return Err(text(
-            &lang,
-            "В релизе нет установщика FluxTun-Setup.exe",
-            "The release has no FluxTun-Setup.exe installer",
-        ));
-    }
-    Ok(UpdateInfo {
-        current_version,
-        latest_version,
-        tag_name,
-        body,
-        download_url,
-        available,
-        prerelease,
-    })
-}
-
-#[tauri::command]
-async fn install_update(app: AppHandle, url: String) -> Result<(), String> {
-    let lang = current_lang(&app);
-    let url = url.trim().to_string();
-    let allowed = url.starts_with("https://github.com/")
-        || url.starts_with("https://objects.githubusercontent.com/")
-        || url.starts_with("https://release-assets.githubusercontent.com/");
-    if !allowed {
-        return Err(text(&lang, "Некорректная ссылка на обновление", "Invalid update link"));
-    }
-    let client = reqwest::Client::builder()
-        .user_agent("FluxTun")
-        .timeout(Duration::from_secs(900))
-        .build()
-        .map_err(|error| error.to_string())?;
-    let mut response = client
-        .get(&url)
-        .send()
-        .await
-        .map_err(|error| error.to_string())?
-        .error_for_status()
-        .map_err(|error| error.to_string())?;
-    let total = response.content_length().unwrap_or(0);
-    if total > UPDATE_LIMIT {
-        return Err(text(&lang, "Установщик обновления слишком большой", "The update installer is too large"));
-    }
-    let path = std::env::temp_dir().join("FluxTun-Setup.exe");
-    let mut file = std::fs::File::create(&path).map_err(|error| error.to_string())?;
-    let mut downloaded = 0u64;
-    let mut reported = 0u64;
-    let _ = app.emit("update-progress", UpdateProgress { downloaded, total });
-    {
-        use std::io::Write;
-        while let Some(chunk) = response.chunk().await.map_err(|error| error.to_string())? {
-            downloaded += chunk.len() as u64;
-            if downloaded > UPDATE_LIMIT {
-                drop(file);
-                let _ = std::fs::remove_file(&path);
-                return Err(text(&lang, "Установщик обновления слишком большой", "The update installer is too large"));
-            }
-            file.write_all(&chunk).map_err(|error| error.to_string())?;
-            if downloaded - reported >= 512 * 1024 || (total > 0 && downloaded == total) {
-                reported = downloaded;
-                let _ = app.emit("update-progress", UpdateProgress { downloaded, total });
-            }
-        }
-        file.flush().map_err(|error| error.to_string())?;
-    }
-    drop(file);
-    std::process::Command::new(&path)
-        .spawn()
-        .map_err(|error| error.to_string())?;
-    std::thread::sleep(Duration::from_millis(300));
-    app.exit(0);
-    Ok(())
 }
 
 #[derive(serde::Serialize)]
@@ -1479,9 +1323,8 @@ pub fn bind(builder: tauri::Builder<tauri::Wry>) -> tauri::Builder<tauri::Wry> {
         get_channel_quality,
         update_settings,
         exit_info,
-        check_update,
         release_channel,
-        install_update,
+        prepare_update,
         relaunch_admin,
         open_external,
         set_overlay_visible,
@@ -1492,11 +1335,6 @@ pub fn bind(builder: tauri::Builder<tauri::Wry>) -> tauri::Builder<tauri::Wry> {
         browse_app_executable,
         detect_conflicting_apps,
         kill_conflicting_apps,
-        crate::autopilot_commands::autopilot_get,
-        crate::autopilot_commands::autopilot_set,
-        crate::autopilot_commands::autopilot_accept_domain,
-        crate::autopilot_commands::autopilot_forget_domain,
-        crate::autopilot_commands::autopilot_clear_learned,
     ])
 }
 

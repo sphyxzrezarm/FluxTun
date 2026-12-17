@@ -1,4 +1,4 @@
-import type { ExitInfo, ImportConfigurationPayload, ImportResult, ReleaseChannel, SettingsPatch, Traffic, UiState, UpdateInfo } from "../types";
+import type { ExitInfo, ImportConfigurationPayload, ImportResult, ReleaseChannel, SettingsPatch, Traffic, UiState } from "../types";
 import { isTauri } from "./tauri";
 
 type Handler = (payload: unknown) => void;
@@ -33,6 +33,7 @@ const demo: UiState = {
     hotkeyLocked: false,
     deviceHwid: "a1b2c3d4e5f6789012345678abcdef01",
     gameVoiceBooster: true,
+    autoFailover: true,
   },
   subscriptions: [
     {
@@ -66,15 +67,10 @@ const demo: UiState = {
     coreFound: true,
     activeCoreEngine: "",
   },
-  appVersion: "1.2.2",
+  appVersion: "1.3.0",
 };
 
 let mock = structuredClone(demo);
-let autopilotPreview = {
-  smartAutopilot: true,
-  autopilotAutoAdd: false,
-  learnedProxyDomains: [] as string[],
-};
 let logs = [
   "sing-box 1.14.4",
   "INFO mixed inbound started at 127.0.0.1:10808",
@@ -246,47 +242,14 @@ async function mockInvoke<T>(command: string, args?: Record<string, unknown>): P
       publish();
       return undefined as T;
     }
-    case "check_update":
-      return {
-        currentVersion: mock.appVersion,
-        latestVersion: mock.appVersion,
-        tagName: `v${mock.appVersion}`,
-        body: "",
-        downloadUrl: null,
-        available: false,
-        prerelease: false,
-      } as T;
     case "release_channel":
       return { version: mock.appVersion, isBeta: null } as T;
-    case "install_update":
-      throw new Error("preview");
+    case "prepare_update":
+      mock.connection = { ...mock.connection, status: "disconnected", connectedAt: null, serverId: null, error: null };
+      publish();
+      return undefined as T;
     case "relaunch_admin":
       throw new Error("preview");
-    case "autopilot_get":
-      return structuredClone(autopilotPreview) as T;
-    case "autopilot_set":
-      autopilotPreview = {
-        ...autopilotPreview,
-        smartAutopilot: Boolean(args?.smartAutopilot),
-        autopilotAutoAdd: Boolean(args?.autopilotAutoAdd),
-      };
-      return structuredClone(autopilotPreview) as T;
-    case "autopilot_accept_domain": {
-      const domain = String(args?.domain ?? "").trim().toLowerCase();
-      if (domain && !autopilotPreview.learnedProxyDomains.some((item) => item === domain)) {
-        autopilotPreview.learnedProxyDomains = [...autopilotPreview.learnedProxyDomains, domain];
-      }
-      emit("autopilot-healed", { domain, auto: false });
-      return structuredClone(autopilotPreview) as T;
-    }
-    case "autopilot_forget_domain":
-      autopilotPreview.learnedProxyDomains = autopilotPreview.learnedProxyDomains.filter(
-        (item) => item !== String(args?.domain ?? "").trim().toLowerCase(),
-      );
-      return structuredClone(autopilotPreview) as T;
-    case "autopilot_clear_learned":
-      autopilotPreview.learnedProxyDomains = [];
-      return structuredClone(autopilotPreview) as T;
     default:
       throw new Error(`unknown command ${command}`);
   }
@@ -360,9 +323,8 @@ export const api = {
   pingAll: () => invoke<UiState>("ping_all"),
   pingServer: (id: string) => invoke<UiState>("ping_server", { id }),
   updateSettings: (patch: SettingsPatch) => invoke<UiState>("update_settings", { patch }),
-  checkUpdate: () => invoke<UpdateInfo>("check_update"),
   releaseChannel: () => invoke<ReleaseChannel>("release_channel"),
-  installUpdate: (url: string) => invoke<void>("install_update", { url }),
+  prepareUpdate: () => invoke<void>("prepare_update"),
   setOverlayVisible: (visible: boolean) => invoke<void>("set_overlay_visible", { visible }),
   exitInfo: () => invoke<ExitInfo | null>("exit_info"),
   relaunchAdmin: () => invoke<void>("relaunch_admin"),

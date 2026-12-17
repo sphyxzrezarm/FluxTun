@@ -2,7 +2,6 @@ import { AnimatePresence, motion } from "framer-motion";
 import { useEffect, useState } from "react";
 import { Check, Copy } from "lucide-react";
 import { ChevronRight } from "./Icons";
-import { AutopilotSection } from "./AutopilotSection";
 import { GlassSelect } from "./GlassSelect";
 import { Switch } from "./Switch";
 import { api } from "../lib/api";
@@ -118,7 +117,6 @@ export function RoutingView() {
               />
             ) : null}
           </section>
-          <AutopilotSection />
           {hwid ? (
             <div className="glass hwid-row">
               <DeviceHwidRow
