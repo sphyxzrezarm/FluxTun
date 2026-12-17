@@ -381,7 +381,7 @@ function PingBadge({ server, onPing, pingLabel }: { server: ServerView; onPing: 
   const live = server.pingMs != null && server.pingMs > 0;
   return (
     <button className={`ping ${busy && !live ? "none" : pingTone(server.pingMs)}`} onClick={onPing} title={pingLabel}>
-      {samples.length > 0 ? <PingSparkline samples={samples} /> : null}
+      <PingSparkline samples={samples} />
       {busy && !live ? (
         <i className="ping-spinner" />
       ) : live ? (

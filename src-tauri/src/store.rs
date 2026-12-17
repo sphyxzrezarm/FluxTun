@@ -433,11 +433,8 @@ impl Store {
 
     pub fn apply_pings(&mut self, rows: &[(String, i64)]) {
         for (id, ms) in rows {
-            if *ms <= 0 {
-                continue;
-            }
             if let Some(server) = self.db.servers.iter_mut().find(|server| &server.id == id) {
-                server.ping_ms = Some(*ms);
+                server.ping_ms = Some(if *ms > 0 { *ms } else { 0 });
             }
         }
     }

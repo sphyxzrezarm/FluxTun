@@ -154,7 +154,7 @@ export function HomeView() {
             <span className="ml-auto flex shrink-0 items-center gap-2.5">
               {server ? (
                 <span className={`ping ${pingingIds.includes(server.id) && !(server.pingMs != null && server.pingMs > 0) ? "none" : pingTone(server.pingMs)}`}>
-                  {(pingHistory[server.id]?.length ?? 0) > 0 ? <PingSparkline samples={pingHistory[server.id]} /> : null}
+                  <PingSparkline samples={pingHistory[server.id] ?? noPings} />
                   {pingingIds.includes(server.id) && !(server.pingMs != null && server.pingMs > 0) ? (
                     <i className="ping-spinner" />
                   ) : server.pingMs != null && server.pingMs > 0 ? (
@@ -355,7 +355,7 @@ function QuickRow({
         <span className="block truncate text-xs" style={{ color: "var(--muted)" }}>{server.label}</span>
       </span>
       <span className={`ping ${busy ? "none" : pingTone(server.pingMs)}`}>
-        {samples.length > 0 ? <PingSparkline samples={samples} /> : null}
+        <PingSparkline samples={samples} />
         {busy && !(server.pingMs != null && server.pingMs > 0) ? (
           <i className="ping-spinner" />
         ) : server.pingMs != null && server.pingMs > 0 ? (

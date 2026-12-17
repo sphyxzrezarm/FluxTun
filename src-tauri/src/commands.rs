@@ -589,15 +589,10 @@ async fn ping_all_servers(app: AppHandle) -> Result<UiState, String> {
 
 async fn ping_all_servers_inner(app: AppHandle) -> Result<UiState, String> {
     let targets = ping_targets(&app, None);
-    let semaphore = Arc::new(tokio::sync::Semaphore::new(8));
     let mut jobs = Vec::with_capacity(targets.len());
     for server in targets {
         let app = app.clone();
-        let semaphore = Arc::clone(&semaphore);
         jobs.push(tokio::spawn(async move {
-            let Ok(_permit) = semaphore.acquire().await else {
-                return;
-            };
             let server_id = server.id.clone();
             let ping_ms = measure_delay(&app, &server, None, None).await;
             {
@@ -659,20 +654,30 @@ fn ping_targets(app: &AppHandle, only: Option<&str>) -> Vec<crate::models::Serve
         .collect()
 }
 
-async fn measure_delay(app: &AppHandle, server: &crate::models::ServerNode, method: Option<String>, test_url: Option<String>) -> i64 {
-    let (method, url, port, active, core) = {
+fn ping_slots() -> &'static std::sync::Arc<tokio::sync::Semaphore> {
+    static SLOTS: std::sync::OnceLock<std::sync::Arc<tokio::sync::Semaphore>> = std::sync::OnceLock::new();
+    SLOTS.get_or_init(|| std::sync::Arc::new(tokio::sync::Semaphore::new(8)))
+}
+
+async fn measure_delay(app: &AppHandle, server: &crate::models::ServerNode, method: Option<String>, _test_url: Option<String>) -> i64 {
+    let method = {
         let state = app.state::<AppState>();
         let session = lock(&state.inner);
-        let settings = &session.store.db.settings;
-        let method = method.unwrap_or_else(|| settings.ping_method.clone());
-        let url = test_url.unwrap_or_else(|| settings.ping_url.clone());
-        let active = session.core.status == "connected" && session.core.server_id.as_deref() == Some(server.id.as_str());
-        (method, url, crate::models::mixed_port(settings), active, crate::core::locate_core(app))
+        let chosen = method.unwrap_or_else(|| session.store.db.settings.ping_method.clone());
+        if chosen == "icmp" { "icmp".to_string() } else { "tcp".to_string() }
     };
-    crate::ping::measure(&method, server, &url, active, port, core)
-        .await
-        .map(|value| value as i64)
-        .unwrap_or(-1)
+    let server = server.clone();
+    let Ok(permit) = ping_slots().clone().acquire_owned().await else {
+        return 0;
+    };
+    let task = tokio::task::spawn_blocking(move || {
+        let _permit = permit;
+        crate::ping::probe_direct(&method, &server)
+    });
+    match tokio::time::timeout(Duration::from_millis(3000), task).await {
+        Ok(Ok(Some(ms))) if ms > 0 => ms as i64,
+        _ => 0,
+    }
 }
 
 #[tauri::command]

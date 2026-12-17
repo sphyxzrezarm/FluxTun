@@ -1247,22 +1247,39 @@ html.app-suspended .icon-busy {
 .ping-spark {
   display: inline-flex;
   align-items: flex-end;
-  gap: 1.5px;
-  width: 28px;
+  gap: 2px;
+  width: 29.5px;
   height: 14px;
   flex: none;
 }
 
 .ping-spark i {
-  width: 2px;
-  border-radius: 1px;
+  width: 2.5px;
+  border-radius: 1.5px;
   display: block;
-  min-height: 2px;
+  min-height: 3px;
 }
+
+.ping-spark i.empty {
+  height: 3px;
+  background: rgba(255, 255, 255, 0.12);
+}
+
+.shell[data-theme="light"] .ping-spark i.empty {
+  background: rgba(0, 0, 0, 0.12);
+}
+
+.ping-spark i.good { background: var(--good); }
+.ping-spark i.slow { background: var(--slow); }
+.ping-spark i.bad { background: var(--bad); }
 
 .shell[data-theme="monochrome"] .ping-spark i {
   box-shadow: none;
   filter: none;
+}
+
+.shell[data-theme="monochrome"] .ping-spark i.empty {
+  background: rgba(255, 255, 255, 0.16);
 }
 
 .ping-spinner {

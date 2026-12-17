@@ -16,7 +16,7 @@ interface Toast {
 const SUBSCRIPTION_STORAGE_KEY = "fluxtun.subscriptionAutoUpdate";
 const LOG_LIMIT = 250;
 const SAMPLE_LIMIT = 48;
-const PING_HISTORY = 8;
+const PING_HISTORY = 7;
 let visibleRefresh = false;
 
 function readStoredSubscriptionAutoUpdate(): boolean | null {
@@ -135,7 +135,6 @@ function language(): Language {
 }
 
 let releaseChannelTicket = 0;
-const PING_POOL = 5;
 const STARTUP_PING_TRIES = 2;
 
 function playableIds(servers: ServerView[]): string[] {
@@ -145,10 +144,9 @@ function playableIds(servers: ServerView[]): string[] {
 function carryPings(previous: ServerView[], next: ServerView[]): ServerView[] {
   const saved = new Map(previous.map((server) => [server.id, server.pingMs]));
   return next.map((server) => {
-    if (server.pingMs != null && server.pingMs > 0) return server;
-    const prior = saved.get(server.id);
-    if (prior != null && prior > 0) return { ...server, pingMs: prior };
     if (server.pingMs != null) return server;
+    const prior = saved.get(server.id);
+    if (prior != null) return { ...server, pingMs: prior };
     return server;
   });
 }
@@ -172,44 +170,8 @@ async function measureServerPing(id: string, tries: number): Promise<number | nu
   return null;
 }
 
-async function runPingPool(
-  ids: string[],
-  setState: (partial: Partial<AppStore> | ((store: AppStore) => Partial<AppStore>)) => void,
-  options?: { soft?: boolean; tries?: number },
-) {
-  if (ids.length === 0) return;
-  const soft = Boolean(options?.soft);
-  const tries = options?.tries ?? 1;
-  setState({ pinging: true, pingingIds: ids });
-  let cursor = 0;
-  const worker = async () => {
-    while (cursor < ids.length) {
-      const id = ids[cursor];
-      cursor += 1;
-      const measured = await measureServerPing(id, tries);
-      setState((store) => {
-        const prior = store.state.servers.find((server) => server.id === id)?.pingMs;
-        let pingMs: number | null;
-        if (measured != null && measured > 0) {
-          pingMs = measured;
-        } else if (soft && prior != null && prior > 0) {
-          pingMs = prior;
-        } else {
-          pingMs = 0;
-        }
-        return {
-          pingingIds: store.pingingIds.filter((item) => item !== id),
-          state: {
-            ...store.state,
-            servers: store.state.servers.map((server) => (server.id === id ? { ...server, pingMs } : server)),
-          },
-        };
-      });
-    }
-  };
-  const width = Math.min(PING_POOL, ids.length);
-  await Promise.all(Array.from({ length: width }, () => worker()));
-  setState({ pinging: false, pingingIds: [] });
+function measuredPing(pingMs: number | null | undefined) {
+  return pingMs != null && pingMs > 0 ? pingMs : 0;
 }
 
 async function guard(work: () => Promise<void>) {
@@ -347,16 +309,13 @@ export const useApp = create<AppStore>((set, get) => ({
       if (message) get().pushToast(message);
     }));
     unsubs.push(listenEvent<PingResult>("server-ping-updated", ({ serverId, pingMs }) => {
+      const sample = measuredPing(pingMs);
       set((store) => ({
         pingingIds: store.pingingIds.filter((id) => id !== serverId),
-        pingHistory: rememberPing(store.pingHistory, serverId, pingMs),
+        pingHistory: rememberPing(store.pingHistory, serverId, sample),
         state: {
           ...store.state,
-          servers: store.state.servers.map((server) => {
-            if (server.id !== serverId) return server;
-            if (pingMs != null && pingMs > 0) return { ...server, pingMs };
-            return server;
-          }),
+          servers: store.state.servers.map((server) => (server.id === serverId ? { ...server, pingMs: sample } : server)),
         },
       }));
     }));
@@ -477,22 +436,40 @@ export const useApp = create<AppStore>((set, get) => ({
       } catch {
       }
     }
-    await runPingPool(playableIds(get().state.servers), set, { soft: true, tries: STARTUP_PING_TRIES });
+    await get().pingAll();
   },
   pingAll: async () => {
-    await runPingPool(playableIds(get().state.servers), set, { tries: STARTUP_PING_TRIES });
+    const ids = playableIds(get().state.servers);
+    if (ids.length === 0 || get().pinging) return;
+    set({ pinging: true, pingingIds: ids });
+    try {
+      await api.pingAll();
+    } catch (error) {
+      const message = explain(language(), error);
+      if (message === "need_admin") get().setAdmin(true);
+      else get().pushToast(message);
+    } finally {
+      set((store) => ({
+        pinging: false,
+        pingingIds: [],
+        state: {
+          ...store.state,
+          servers: store.state.servers.map((server) =>
+            ids.includes(server.id) && server.pingMs == null ? { ...server, pingMs: 0 } : server,
+          ),
+        },
+      }));
+    }
   },
   pingOne: (id) => guard(async () => {
     set((store) => ({ pingingIds: store.pingingIds.includes(id) ? store.pingingIds : [...store.pingingIds, id] }));
     try {
-      const measured = await measureServerPing(id, STARTUP_PING_TRIES);
+      const measured = measuredPing(await measureServerPing(id, STARTUP_PING_TRIES));
       set((store) => ({
-        pingHistory: rememberPing(store.pingHistory, id, measured ?? 0),
+        pingHistory: rememberPing(store.pingHistory, id, measured),
         state: {
           ...store.state,
-          servers: store.state.servers.map((server) =>
-            server.id === id ? { ...server, pingMs: measured != null && measured > 0 ? measured : 0 } : server,
-          ),
+          servers: store.state.servers.map((server) => (server.id === id ? { ...server, pingMs: measured } : server)),
         },
       }));
     } finally {
