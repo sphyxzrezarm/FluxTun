@@ -1,4 +1,5 @@
 import { useEffect, useState } from "react";
+import { X } from "lucide-react";
 import { api } from "../lib/api";
 import { t } from "../lib/i18n";
 import { useApp } from "../store/useApp";
@@ -10,6 +11,7 @@ export function ExpireBanner() {
   const subscriptions = useApp((store) => store.state.subscriptions);
   const lang = useApp((store) => store.state.settings.language);
   const [now, setNow] = useState(() => Date.now());
+  const [hidden, setHidden] = useState(false);
 
   useEffect(() => {
     const timer = window.setInterval(() => setNow(Date.now()), 30_000);
@@ -19,7 +21,7 @@ export function ExpireBanner() {
   const alerts = subscriptions
     .map((sub) => expiryState(sub, now))
     .filter((item): item is ExpiryState => item != null);
-  if (alerts.length === 0) return null;
+  if (hidden || alerts.length === 0) return null;
 
   return (
     <div className="expire-stack">
@@ -31,11 +33,21 @@ export function ExpireBanner() {
               {alert.expired ? t(lang, "subscriptionExpired") : `${t(lang, "subscriptionExpiresSoon")} · ${formatRemain(alert.remainMs, lang)}`}
             </div>
           </div>
-          {alert.renewUrl ? (
-            <button type="button" className="glass-pill h-8 shrink-0 px-3 text-[12.5px] font-semibold" onClick={() => void api.openExternal(alert.renewUrl)}>
-              {t(lang, "renew")}
+          <div className="flex shrink-0 items-center gap-2">
+            {alert.renewUrl ? (
+              <button type="button" className="glass-pill h-8 shrink-0 px-3 text-[12.5px] font-semibold" onClick={() => void api.openExternal(alert.renewUrl)}>
+                {t(lang, "renew")}
+              </button>
+            ) : null}
+            <button
+              type="button"
+              className="expire-close"
+              aria-label={t(lang, "dismissNotice")}
+              onClick={() => setHidden(true)}
+            >
+              <X size={14} strokeWidth={2} />
             </button>
-          ) : null}
+          </div>
         </article>
       ))}
     </div>

@@ -1,3 +1,4 @@
+import { ExpireBanner } from "./ExpireBanner";
 import { ServerList } from "./ServerList";
 import { t } from "../lib/i18n";
 import { useApp } from "../store/useApp";
@@ -12,6 +13,9 @@ export function ServersView() {
         <button type="button" className="glass-pill h-9 px-4 text-[13px] font-medium" onClick={() => setImport(true)}>
           {t(lang, "addConfiguration")}
         </button>
+      </div>
+      <div className="px-4 pb-2">
+        <ExpireBanner />
       </div>
       <ServerList />
     </div>

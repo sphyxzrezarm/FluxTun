@@ -43,6 +43,11 @@ const gameHudStyle: CSSProperties = {
   whiteSpace: "nowrap",
 };
 
+type GameHud = {
+  name: string;
+  pingMs: number | null;
+};
+
 function revealStyle(open: boolean): CSSProperties {
   return {
     opacity: open ? 1 : 0,
@@ -76,6 +81,7 @@ export function OverlayPill() {
   const [lockBusy, setLockBusy] = useState(false);
   const [gameHud, setGameHud] = useState(false);
   const [quality, setQuality] = useState<ChannelQuality | null>(null);
+  const [game, setGame] = useState<GameHud | null>(null);
   const pillRef = useRef<HTMLDivElement | null>(null);
   const hoverTimer = useRef<number | null>(null);
   const [theme, setTheme] = useState<Theme>(() => readStoredTheme() ?? "dark");
@@ -206,16 +212,26 @@ export function OverlayPill() {
   useEffect(() => {
     if (!gameHud || !data.connected) {
       setQuality(null);
+      setGame(null);
       return;
     }
     let stop = false;
     let timer = 0;
     const run = async () => {
       try {
-        const next = await invoke<ChannelQuality>("get_channel_quality");
-        if (!stop) setQuality(next);
+        const [next, live] = await Promise.all([
+          invoke<ChannelQuality>("get_channel_quality"),
+          invoke<GameHud | null>("get_game_hud"),
+        ]);
+        if (!stop) {
+          setQuality(next);
+          setGame(live);
+        }
       } catch {
-        if (!stop) setQuality(null);
+        if (!stop) {
+          setQuality(null);
+          setGame(null);
+        }
       }
       if (!stop) timer = window.setTimeout(() => void run(), 2500);
     };
@@ -279,6 +295,7 @@ export function OverlayPill() {
   const pingText = noAnswer ? "—" : `${sample.pingMs}ms`;
   const jitterText = noAnswer ? "—" : `${sample.jitterMs}ms`;
   const lossText = !data.connected || !sample || sample.pingMs == null ? "100%" : `${sample.packetLoss}%`;
+  const gamePingText = !game || game.pingMs == null ? "—" : `${game.pingMs}ms`;
   const jitterHot = Boolean(sample && sample.pingMs != null && sample.jitterMs > 25);
   const lossHot = Boolean(sample && sample.packetLoss > 0);
   const spike = mono
@@ -334,7 +351,7 @@ export function OverlayPill() {
     <div className="pointer-events-none m-0 flex h-full w-full items-start justify-end bg-transparent p-0">
       <motion.div
         ref={pillRef}
-        className={`pointer-events-auto w-max max-w-[720px] border select-none px-3 py-2 text-xs ${capsuleClass}`}
+        className={`pointer-events-auto w-max max-w-[860px] border select-none px-3 py-2 text-xs ${capsuleClass}`}
         initial={{ opacity: 0, y: -8, scale: 0.97, borderRadius: 20 }}
         animate={{
           opacity: 1,
@@ -376,9 +393,20 @@ export function OverlayPill() {
               </span>
             </div>
             <div className="col-start-1 row-start-1 flex items-center gap-2" style={{ ...revealStyle(gameHud), ...gameHudStyle }}>
-              <span className={`inline-block ${topMuted}`} style={{ ...gameSlot, minWidth: 62 }}>Ping {pingText}</span>
-              <span className={`inline-block ${jitterHot ? spike : topMuted}`} style={{ ...gameSlot, minWidth: 72 }}>Jitter {jitterText}</span>
-              <span className={`inline-block ${lossHot ? spike : topMuted}`} style={{ ...gameSlot, minWidth: 58 }}>Loss {lossText}</span>
+              {game ? (
+                <>
+                  <span className={`inline-block ${topMuted}`} style={{ ...gameSlot, minWidth: 72 }}>VPN {pingText}</span>
+                  <span className={`inline-block ${jitterHot ? spike : topMuted}`} style={{ ...gameSlot, minWidth: 72 }}>Jitter {jitterText}</span>
+                  <span className={`inline-block ${lossHot ? spike : topMuted}`} style={{ ...gameSlot, minWidth: 58 }}>Loss {lossText}</span>
+                  <span className={`inline-block ${topMuted}`} style={gameSlot}>| {game.name} {gamePingText}</span>
+                </>
+              ) : (
+                <>
+                  <span className={`inline-block ${topMuted}`} style={{ ...gameSlot, minWidth: 62 }}>Ping {pingText}</span>
+                  <span className={`inline-block ${jitterHot ? spike : topMuted}`} style={{ ...gameSlot, minWidth: 72 }}>Jitter {jitterText}</span>
+                  <span className={`inline-block ${lossHot ? spike : topMuted}`} style={{ ...gameSlot, minWidth: 58 }}>Loss {lossText}</span>
+                </>
+              )}
             </div>
           </div>
           <button

@@ -37,11 +37,13 @@ pub fn shutdown(app: &AppHandle) {
     if let Some(state) = app.try_state::<AppState>() {
         lock(&state.inner).core.stop();
     }
+    core::kill_orphan_cores();
+    let _ = system_proxy::force_off();
 }
 
 pub fn emit_state(app: &AppHandle) {
     let view = snapshot(app);
-    let _ = app.emit("core-state", view);
+    crate::window_state::emit_main(app, "core-state", view);
     crate::overlay::publish(app);
 }
 
@@ -81,7 +83,7 @@ fn hooks(app: &AppHandle) -> Hooks {
                 let state = log_app.state::<AppState>();
                 lock(&state.inner).core.push_log(line.clone());
             }
-            let _ = log_app.emit("core-log", line);
+            crate::window_state::emit_main(&log_app, "core-log", line);
         }),
         on_exit: Arc::new(move |generation, code, detail| {
             let should_emit = {
@@ -271,7 +273,7 @@ pub(crate) fn push_core_log(app: &AppHandle, line: impl Into<String>) {
         let state = app.state::<AppState>();
         lock(&state.inner).core.push_log(line.clone());
     }
-    let _ = app.emit("core-log", line);
+    crate::window_state::emit_main(app, "core-log", line);
 }
 
 fn log_subscription(app: &AppHandle, line: String) {
@@ -303,6 +305,15 @@ pub async fn connect(app: AppHandle) -> Result<UiState, String> {
     if needs_ping {
         let _ = ping_all_servers(app.clone()).await;
     }
+    {
+        let state = app.state::<AppState>();
+        let mut session = lock(&state.inner);
+        if session.core.pid_active() {
+            session.core.stop();
+        }
+    }
+    core::kill_orphan_cores();
+    tokio::time::sleep(Duration::from_millis(350)).await;
     let rx = {
         let state = app.state::<AppState>();
         let mut session = lock(&state.inner);
@@ -328,6 +339,8 @@ fn disconnect(app: AppHandle) -> Result<UiState, String> {
         let state = app.state::<AppState>();
         lock(&state.inner).core.stop();
     }
+    core::kill_orphan_cores();
+    let _ = system_proxy::force_off();
     crate::overlay::invalidate_exit(&app);
     emit_state(&app);
     Ok(snapshot(&app))
@@ -614,7 +627,7 @@ async fn ping_all_servers_inner(app: AppHandle) -> Result<UiState, String> {
                 let mut session = lock(&state.inner);
                 session.store.apply_pings(&[(server_id.clone(), ping_ms)]);
             }
-            let _ = app.emit("server-ping-updated", PingResult { server_id, ping_ms });
+            crate::window_state::emit_main(&app, "server-ping-updated", PingResult { server_id, ping_ms });
         }));
     }
     for job in jobs {
@@ -625,7 +638,40 @@ async fn ping_all_servers_inner(app: AppHandle) -> Result<UiState, String> {
         let session = lock(&state.inner);
         session.store.save()?;
     }
-    let _ = app.emit("ping-all-finished", ());
+    crate::window_state::emit_main(&app, "ping-all-finished", ());
+    emit_state(&app);
+    Ok(snapshot(&app))
+}
+
+#[tauri::command]
+async fn ping_subscription(app: AppHandle, id: String) -> Result<UiState, String> {
+    ping_subscription_inner(app, id).await
+}
+
+async fn ping_subscription_inner(app: AppHandle, id: String) -> Result<UiState, String> {
+    let targets = ping_targets_sub(&app, &id);
+    let mut jobs = Vec::with_capacity(targets.len());
+    for server in targets {
+        let app = app.clone();
+        jobs.push(tokio::spawn(async move {
+            let server_id = server.id.clone();
+            let ping_ms = measure_delay(&app, &server, None, None).await;
+            {
+                let state = app.state::<AppState>();
+                let mut session = lock(&state.inner);
+                session.store.apply_pings(&[(server_id.clone(), ping_ms)]);
+            }
+            crate::window_state::emit_main(&app, "server-ping-updated", PingResult { server_id, ping_ms });
+        }));
+    }
+    for job in jobs {
+        let _ = job.await;
+    }
+    {
+        let state = app.state::<AppState>();
+        let session = lock(&state.inner);
+        session.store.save()?;
+    }
     emit_state(&app);
     Ok(snapshot(&app))
 }
@@ -668,6 +714,27 @@ fn ping_targets(app: &AppHandle, only: Option<&str>) -> Vec<crate::models::Serve
         .collect()
 }
 
+fn ping_targets_sub(app: &AppHandle, subscription_id: &str) -> Vec<crate::models::ServerNode> {
+    let state = app.state::<AppState>();
+    let session = lock(&state.inner);
+    session
+        .store
+        .db
+        .servers
+        .iter()
+        .filter(|server| {
+            !server.info
+                && !server.is_divider
+                && if subscription_id == "manual" {
+                    server.subscription_id.is_none()
+                } else {
+                    server.subscription_id.as_deref() == Some(subscription_id)
+                }
+        })
+        .cloned()
+        .collect()
+}
+
 fn ping_slots() -> &'static std::sync::Arc<tokio::sync::Semaphore> {
     static SLOTS: std::sync::OnceLock<std::sync::Arc<tokio::sync::Semaphore>> = std::sync::OnceLock::new();
     SLOTS.get_or_init(|| std::sync::Arc::new(tokio::sync::Semaphore::new(8)))
@@ -696,18 +763,28 @@ async fn measure_delay(app: &AppHandle, server: &crate::models::ServerNode, meth
 
 #[tauri::command]
 async fn get_channel_quality(app: AppHandle) -> crate::ping::ChannelQuality {
-    let connected = {
+    let (connected, port) = {
         let state = app.state::<AppState>();
         let session = lock(&state.inner);
-        session.core.status == "connected"
+        let port = if session.core.socks_port != 0 {
+            session.core.socks_port
+        } else {
+            session.core.listen_port
+        };
+        (session.core.status == "connected", port)
     };
     if !connected {
         return crate::ping::ChannelQuality { ping_ms: None, jitter_ms: 0, packet_loss: 100 };
     }
-    match tokio::task::spawn_blocking(crate::ping::channel_quality).await {
+    match tokio::task::spawn_blocking(move || crate::ping::channel_quality_via(port)).await {
         Ok(quality) => quality,
         Err(_) => crate::ping::ChannelQuality { ping_ms: None, jitter_ms: 0, packet_loss: 100 },
     }
+}
+
+#[tauri::command]
+async fn get_game_hud() -> Option<crate::game::GameHud> {
+    tokio::task::spawn_blocking(crate::game::hud).await.ok().flatten()
 }
 
 #[tauri::command]
@@ -1343,7 +1420,7 @@ pub fn spawn_subscription_refresh(app: AppHandle) {
         let mut next_due: std::collections::HashMap<String, u64> = std::collections::HashMap::new();
         let mut was_enabled = false;
         loop {
-            let enabled = subscription_auto_update_enabled(&app);
+            let enabled = subscription_auto_update_enabled(&app) && !crate::window_state::background_quiet();
             if enabled {
                 if !was_enabled {
                     tokio::time::sleep(std::time::Duration::from_secs(4)).await;
@@ -1512,7 +1589,9 @@ pub fn bind(builder: tauri::Builder<tauri::Wry>) -> tauri::Builder<tauri::Wry> {
         refresh_subscription,
         ping_all,
         ping_server,
+        ping_subscription,
         get_channel_quality,
+        get_game_hud,
         update_settings,
         exit_info,
         release_channel,

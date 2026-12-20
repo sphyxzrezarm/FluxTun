@@ -5,6 +5,7 @@ mod conflicts;
 mod core;
 mod elevate;
 mod failover;
+mod game;
 mod models;
 mod overlay;
 mod parser;
@@ -13,6 +14,7 @@ mod store;
 mod subscription;
 mod system_proxy;
 mod tray;
+mod window_state;
 mod xray_gen;
 
 use tauri::{Manager, RunEvent, WindowEvent};
@@ -61,6 +63,7 @@ pub fn run() {
                 });
             }
             commands::clear_stale_update();
+            core::kill_orphan_cores();
             let _ = system_proxy::recover();
             {
                 let state = app.state::<AppState>();
@@ -116,17 +119,27 @@ pub fn run() {
                 }
                 return;
             }
-            if let WindowEvent::CloseRequested { api, .. } = event {
-                let close_to_tray = {
-                    let state = window.app_handle().state::<AppState>();
-                    let session = commands::lock(&state.inner);
-                    session.store.db.settings.close_to_tray
-                };
-                if close_to_tray {
-                    api.prevent_close();
-                    let _ = window.hide();
-                    tray::note_visibility(window.app_handle(), false);
+            match event {
+                WindowEvent::CloseRequested { api, .. } => {
+                    let close_to_tray = {
+                        let state = window.app_handle().state::<AppState>();
+                        let session = commands::lock(&state.inner);
+                        session.store.db.settings.close_to_tray
+                    };
+                    if close_to_tray {
+                        api.prevent_close();
+                        let _ = window.hide();
+                        tray::note_visibility(window.app_handle(), false);
+                    }
                 }
+                WindowEvent::Focused(_) | WindowEvent::Resized(_) => {
+                    let was_visible = window_state::is_visible();
+                    window_state::sync_from_window(window.app_handle());
+                    if !was_visible && window_state::is_visible() {
+                        commands::emit_state(window.app_handle());
+                    }
+                }
+                _ => {}
             }
         });
     commands::bind(builder)

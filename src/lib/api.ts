@@ -68,7 +68,7 @@ const demo: UiState = {
     coreFound: true,
     activeCoreEngine: "",
   },
-  appVersion: "1.3.1",
+  appVersion: "1.3.2",
 };
 
 let mock = structuredClone(demo);
@@ -205,9 +205,22 @@ async function mockInvoke<T>(command: string, args?: Record<string, unknown>): P
       mock.servers = mock.servers.map((server) => server.id === args?.id ? { ...server, pingMs: 25 + Math.round(Math.random() * 80) } : server);
       publish();
       return structuredClone(mock) as T;
+    case "ping_subscription": {
+      const group = String(args?.id ?? "");
+      for (const server of mock.servers.filter((item) => !item.info && (group === "manual" ? !item.subscriptionId : item.subscriptionId === group))) {
+        await delay(30);
+        const pingMs = 30 + Math.round(Math.random() * 180);
+        mock.servers = mock.servers.map((item) => (item.id === server.id ? { ...item, pingMs } : item));
+        emit("server-ping-updated", { serverId: server.id, pingMs });
+      }
+      publish();
+      return structuredClone(mock) as T;
+    }
     case "get_channel_quality":
       if (mock.connection.status !== "connected") return { pingMs: null, jitterMs: 0, packetLoss: 100 } as T;
       return { pingMs: 42, jitterMs: 3, packetLoss: 0 } as T;
+    case "get_game_hud":
+      return { name: "Roblox", pingMs: 38 } as T;
     case "update_settings": {
       const patch = (args?.patch ?? {}) as SettingsPatch;
       mock.settings = { ...mock.settings, ...patch };
@@ -336,6 +349,7 @@ export const api = {
   refreshSubscription: (id: string) => invoke<ImportResult>("refresh_subscription", { id }),
   pingAll: () => invoke<UiState>("ping_all"),
   pingServer: (id: string) => invoke<UiState>("ping_server", { id }),
+  pingSubscription: (id: string) => invoke<UiState>("ping_subscription", { id }),
   updateSettings: (patch: SettingsPatch) => invoke<UiState>("update_settings", { patch }),
   checkUpdate: () => invoke<UpdateInfo>("check_update"),
   releaseChannel: () => invoke<ReleaseChannel>("release_channel"),

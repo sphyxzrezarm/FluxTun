@@ -3,7 +3,6 @@ import { AnimatePresence, motion } from "framer-motion";
 import { AddConfigurationModal } from "./components/AddConfigurationModal";
 import { AdminDialog } from "./components/AdminDialog";
 import { ConflictWarningModal } from "./components/ConflictWarningModal";
-import { ExpireBanner } from "./components/ExpireBanner";
 import { SupportModal } from "./components/SupportModal";
 import { HomeView } from "./components/HomeView";
 import { LogsView } from "./components/LogsView";
@@ -143,7 +142,6 @@ export function App() {
         <div className="workspace">
           <Sidebar />
           <div className="stage">
-            <ExpireBanner />
             <div className="stage-pages">
               <AnimatePresence mode="wait">
                 <motion.div

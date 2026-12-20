@@ -90,7 +90,11 @@ fn toggle_overlay(app: &AppHandle) {
 }
 
 pub fn note_visibility(app: &AppHandle, visible: bool) {
+    crate::window_state::set_visible(visible);
     let _ = app.emit("window-visibility", visible);
+    if visible {
+        commands::emit_state(app);
+    }
 }
 
 fn show_main(app: &AppHandle) {

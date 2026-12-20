@@ -176,17 +176,59 @@ pub struct ChannelQuality {
 }
 
 pub fn channel_quality() -> ChannelQuality {
+    channel_quality_via(0)
+}
+
+pub fn channel_quality_via(proxy_port: u16) -> ChannelQuality {
     static GATE: std::sync::Mutex<()> = std::sync::Mutex::new(());
     let _hold = GATE.lock().unwrap_or_else(|error| error.into_inner());
-    let addr = SocketAddr::from(([1, 1, 1, 1], 443));
     let mut samples = Vec::with_capacity(CHANNEL_ATTEMPTS as usize);
     for _ in 0..CHANNEL_ATTEMPTS {
-        let start = Instant::now();
-        if TcpStream::connect_timeout(&addr, CHANNEL_TIMEOUT).is_ok() {
-            samples.push(start.elapsed().as_millis());
+        if let Some(ms) = channel_sample(proxy_port) {
+            samples.push(ms as u128);
         }
     }
     summarize_channel(&samples, CHANNEL_ATTEMPTS)
+}
+
+fn channel_sample(proxy_port: u16) -> Option<u32> {
+    if proxy_port != 0 {
+        return socks_http_ping(proxy_port);
+    }
+    let addr = SocketAddr::from(([1, 1, 1, 1], 443));
+    let start = Instant::now();
+    TcpStream::connect_timeout(&addr, CHANNEL_TIMEOUT).ok()?;
+    Some(start.elapsed().as_millis().max(1).min(60_000) as u32)
+}
+
+fn socks_http_ping(port: u16) -> Option<u32> {
+    use std::io::{Read, Write};
+    let addr = SocketAddr::from(([127, 0, 0, 1], port));
+    let start = Instant::now();
+    let mut stream = TcpStream::connect_timeout(&addr, CHANNEL_TIMEOUT).ok()?;
+    let _ = stream.set_nodelay(true);
+    let _ = stream.set_read_timeout(Some(CHANNEL_TIMEOUT));
+    let _ = stream.set_write_timeout(Some(CHANNEL_TIMEOUT));
+    stream.write_all(&[0x05, 0x01, 0x00]).ok()?;
+    let mut hello = [0u8; 2];
+    stream.read_exact(&mut hello).ok()?;
+    if hello != [0x05, 0x00] {
+        return None;
+    }
+    let host = b"cp.cloudflare.com";
+    let mut req = vec![0x05, 0x01, 0x00, 0x03, host.len() as u8];
+    req.extend_from_slice(host);
+    req.extend_from_slice(&80u16.to_be_bytes());
+    stream.write_all(&req).ok()?;
+    let mut reply = [0u8; 10];
+    stream.read_exact(&mut reply).ok()?;
+    if reply[1] != 0x00 {
+        return None;
+    }
+    stream.write_all(b"GET /generate_204 HTTP/1.1\r\nHost: cp.cloudflare.com\r\nConnection: close\r\n\r\n").ok()?;
+    let mut buf = [0u8; 64];
+    let _ = stream.read(&mut buf);
+    Some(start.elapsed().as_millis().max(1).min(60_000) as u32)
 }
 
 pub(crate) fn summarize_channel(samples: &[u128], attempts: u32) -> ChannelQuality {

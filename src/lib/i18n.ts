@@ -113,6 +113,8 @@ const ru = {
   changeServer: "Сменить",
   openRouting: "Правила маршрутов",
   pingAllTip: "Проверить пинг всех серверов",
+  pingGroupTip: "Проверить пинг этой подписки",
+  pingServerTip: "Перепроверить пинг этого сервера",
   refreshAllTip: "Обновить все подписки",
   noSubscriptions: "Нет подписок для обновления",
   refreshedAll: "Подписки обновлены",
@@ -228,6 +230,9 @@ const ru = {
   subscriptionExpired: "Срок подписки истёк",
   deleteSubscriptionTitle: "Удалить подписку?",
   deleteSubscriptionBody: "Серверы этой подписки будут удалены из списка.",
+  dismissNotice: "Закрыть",
+  telegramChannel: "Telegram-канал",
+  telegramDev: "sphyx | dev",
 } as const;
 
 const en: Record<keyof typeof ru, string> = {
@@ -343,6 +348,8 @@ const en: Record<keyof typeof ru, string> = {
   changeServer: "Change",
   openRouting: "Routing rules",
   pingAllTip: "Test ping for every server",
+  pingGroupTip: "Test ping for this subscription",
+  pingServerTip: "Recheck ping for this server",
   refreshAllTip: "Refresh all subscriptions",
   noSubscriptions: "There are no subscriptions to refresh",
   refreshedAll: "Subscriptions refreshed",
@@ -458,6 +465,9 @@ const en: Record<keyof typeof ru, string> = {
   subscriptionExpired: "Subscription has expired",
   deleteSubscriptionTitle: "Delete subscription?",
   deleteSubscriptionBody: "Servers from this subscription will be removed from the list.",
+  dismissNotice: "Dismiss",
+  telegramChannel: "Telegram channel",
+  telegramDev: "sphyx | dev",
 };
 
 export type Key = keyof typeof ru;

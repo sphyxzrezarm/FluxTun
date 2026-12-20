@@ -1,5 +1,5 @@
-use std::sync::atomic::{AtomicBool, AtomicU8, Ordering};
-use std::time::Duration;
+use std::sync::atomic::{AtomicBool, AtomicU64, AtomicU8, Ordering};
+use std::time::{Duration, SystemTime, UNIX_EPOCH};
 
 use tauri::{AppHandle, Emitter, Manager};
 
@@ -14,6 +14,7 @@ const PROBE_URLS: [&str; 2] = [
 static LOOP_STARTED: AtomicBool = AtomicBool::new(false);
 static PROBE_BUSY: AtomicBool = AtomicBool::new(false);
 static MISSES: AtomicU8 = AtomicU8::new(0);
+static LAST_SWITCH: AtomicU64 = AtomicU64::new(0);
 
 pub fn spawn(app: AppHandle) {
     if LOOP_STARTED.swap(true, Ordering::AcqRel) {
@@ -22,7 +23,7 @@ pub fn spawn(app: AppHandle) {
     tauri::async_runtime::spawn(async move {
         loop {
             tick(&app).await;
-            tokio::time::sleep(Duration::from_secs(8)).await;
+            tokio::time::sleep(Duration::from_secs(15)).await;
         }
     });
 }
@@ -65,14 +66,26 @@ async fn probe(app: &AppHandle) -> Option<(String, String)> {
         return None;
     }
     let misses = MISSES.fetch_add(1, Ordering::AcqRel).saturating_add(1);
-    if misses < 2 {
+    if misses < 3 {
         return None;
     }
     MISSES.store(0, Ordering::Release);
+    let now = unix_secs();
+    if now.saturating_sub(LAST_SWITCH.load(Ordering::Acquire)) < 45 {
+        return None;
+    }
     if !direct_ok().await {
         return None;
     }
-    switch_away(app, &snapshot.server_id, snapshot.auto).await
+    let switched = switch_away(app, &snapshot.server_id, snapshot.auto).await;
+    if switched.is_some() {
+        LAST_SWITCH.store(now, Ordering::Release);
+    }
+    switched
+}
+
+fn unix_secs() -> u64 {
+    SystemTime::now().duration_since(UNIX_EPOCH).map(|value| value.as_secs()).unwrap_or(0)
 }
 
 struct LiveTunnel {
@@ -83,15 +96,15 @@ struct LiveTunnel {
 }
 
 async fn tunnel_ok(tunnel: &LiveTunnel) -> bool {
-    if tunnel.http_port != 0 {
-        if let Some(client) = proxied(&format!("http://127.0.0.1:{}", tunnel.http_port)) {
+    if tunnel.socks_port != 0 {
+        if let Some(client) = proxied(&format!("socks5h://127.0.0.1:{}", tunnel.socks_port)) {
             if reach(&client).await {
                 return true;
             }
         }
     }
-    if tunnel.socks_port != 0 && tunnel.socks_port != tunnel.http_port {
-        if let Some(client) = proxied(&format!("socks5h://127.0.0.1:{}", tunnel.socks_port)) {
+    if tunnel.http_port != 0 && tunnel.http_port != tunnel.socks_port {
+        if let Some(client) = proxied(&format!("http://127.0.0.1:{}", tunnel.http_port)) {
             if reach(&client).await {
                 return true;
             }

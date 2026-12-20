@@ -14,7 +14,7 @@ interface Toast {
 }
 
 const SUBSCRIPTION_STORAGE_KEY = "fluxtun.subscriptionAutoUpdate";
-const LOG_LIMIT = 250;
+const LOG_LIMIT = 150;
 const SAMPLE_LIMIT = 48;
 const PING_HISTORY = 7;
 let visibleRefresh = false;
@@ -78,7 +78,7 @@ const initial: UiState = {
     coreFound: false,
     activeCoreEngine: "",
   },
-  appVersion: "1.3.1",
+  appVersion: "1.3.2",
 };
 
 interface AppStore {
@@ -99,6 +99,7 @@ interface AppStore {
   toasts: Toast[];
   pinging: boolean;
   pingingIds: string[];
+  pingingGroups: string[];
   pingHistory: Record<string, number[]>;
   isBeta: boolean;
   setTab: (tab: Tab) => void;
@@ -122,6 +123,7 @@ interface AppStore {
   syncOnLaunch: () => Promise<void>;
   pingAll: () => Promise<void>;
   pingOne: (id: string) => Promise<void>;
+  pingGroup: (id: string) => Promise<void>;
   patchSettings: (patch: SettingsPatch) => Promise<void>;
   refreshReleaseChannel: () => Promise<void>;
   refreshExit: () => Promise<void>;
@@ -218,6 +220,7 @@ export const useApp = create<AppStore>((set, get) => ({
   toasts: [],
   pinging: false,
   pingingIds: [],
+  pingingGroups: [],
   pingHistory: {},
   isBeta: readCachedBeta(initial.appVersion),
   setTab: (tab) => set({ tab, sheetOpen: false }),
@@ -436,7 +439,7 @@ export const useApp = create<AppStore>((set, get) => ({
       } catch {
       }
     }
-    await get().pingAll();
+    if (!isSuspended()) await get().pingAll();
   },
   pingAll: async () => {
     const ids = playableIds(get().state.servers);
@@ -461,6 +464,37 @@ export const useApp = create<AppStore>((set, get) => ({
       }));
     }
   },
+  pingGroup: (id) => guard(async () => {
+    if (get().pingingGroups.includes(id)) return;
+    const ids = playableIds(get().state.servers).filter((serverId) => {
+      const server = get().state.servers.find((item) => item.id === serverId);
+      if (!server) return false;
+      return id === "manual" ? !server.subscriptionId : server.subscriptionId === id;
+    });
+    if (ids.length === 0) return;
+    set((store) => ({
+      pingingGroups: [...store.pingingGroups, id],
+      pingingIds: [...new Set([...store.pingingIds, ...ids])],
+    }));
+    try {
+      await api.pingSubscription(id);
+    } catch (error) {
+      const message = explain(language(), error);
+      if (message === "need_admin") get().setAdmin(true);
+      else get().pushToast(message);
+    } finally {
+      set((store) => ({
+        pingingGroups: store.pingingGroups.filter((item) => item !== id),
+        pingingIds: store.pingingIds.filter((item) => !ids.includes(item)),
+        state: {
+          ...store.state,
+          servers: store.state.servers.map((server) =>
+            ids.includes(server.id) && server.pingMs == null ? { ...server, pingMs: 0 } : server,
+          ),
+        },
+      }));
+    }
+  }),
   pingOne: (id) => guard(async () => {
     if (id === "auto") {
       await get().pingAll();

@@ -43,6 +43,8 @@ export function ServerList() {
   const refreshSubscription = useApp((store) => store.refreshSubscription);
   const pingAll = useApp((store) => store.pingAll);
   const pingOne = useApp((store) => store.pingOne);
+  const pingGroup = useApp((store) => store.pingGroup);
+  const pingingGroups = useApp((store) => store.pingingGroups);
   const pushToast = useApp((store) => store.pushToast);
   const lang = state.settings.language;
   const tab = useApp((store) => store.tab);
@@ -155,7 +157,7 @@ export function ServerList() {
           <p className="px-2 text-sm" style={{ color: "var(--muted)" }}>{t(lang, "emptyServers")}</p>
         ) : null}
         {manual.length > 0 ? (
-          <Group title={t(lang, "manual")} servers={manual} selectedId={state.settings.selectedServerId} confirmDeleteId={confirmDeleteId} setConfirmDeleteId={setConfirmDeleteId} onSelect={selectServer} onDelete={(id) => void removeServer(id)} onPing={(id) => void pingOne(id)} onMenu={menu.open} pingLabel={t(lang, "ping")} deleteLabel={t(lang, "delete")} confirmLabel={t(lang, "confirmDelete")} />
+          <Group title={t(lang, "manual")} servers={manual} selectedId={state.settings.selectedServerId} confirmDeleteId={confirmDeleteId} setConfirmDeleteId={setConfirmDeleteId} onSelect={selectServer} onDelete={(id) => void removeServer(id)} onPing={(id) => void pingOne(id)} onPingGroup={() => void pingGroup("manual")} pingGroupBusy={pingingGroups.includes("manual")} pingGroupLabel={t(lang, "pingGroupTip")} onMenu={menu.open} pingLabel={t(lang, "pingServerTip")} deleteLabel={t(lang, "delete")} confirmLabel={t(lang, "confirmDelete")} />
         ) : null}
         {groups.map((group) => (
           <Group
@@ -169,10 +171,13 @@ export function ServerList() {
             onSelect={selectServer}
             onDelete={(id) => void removeServer(id)}
             onPing={(id) => void pingOne(id)}
+            onPingGroup={() => void pingGroup(group.sub.id)}
+            pingGroupBusy={pingingGroups.includes(group.sub.id)}
+            pingGroupLabel={t(lang, "pingGroupTip")}
             onMenu={menu.open}
             onRefresh={() => void refreshSubscription(group.sub.id)}
             onDeleteGroup={() => setPendingDeleteSub(group.sub)}
-            pingLabel={t(lang, "ping")}
+            pingLabel={t(lang, "pingServerTip")}
             deleteLabel={t(lang, "delete")}
             confirmLabel={t(lang, "confirmDelete")}
             refreshLabel={t(lang, "refresh")}
@@ -206,6 +211,9 @@ function Group({
   onSelect,
   onDelete,
   onPing,
+  onPingGroup,
+  pingGroupBusy,
+  pingGroupLabel,
   onMenu,
   onRefresh,
   onDeleteGroup,
@@ -227,6 +235,9 @@ function Group({
   onSelect: (id: string) => void;
   onDelete: (id: string) => void;
   onPing: (id: string) => void;
+  onPingGroup?: () => void;
+  pingGroupBusy?: boolean;
+  pingGroupLabel?: string;
   onMenu: (server: ServerView, x: number, y: number) => void;
   onRefresh?: () => void;
   onDeleteGroup?: () => void;
@@ -289,6 +300,23 @@ function Group({
         )}
         <span className="group-actions">
           {subscription && lang ? <ProviderLinks sub={subscription} lang={lang} /> : null}
+          {onPingGroup ? (
+            <span className="icon-tip">
+              <button
+                type="button"
+                className="icon-btn"
+                disabled={pingGroupBusy}
+                aria-label={pingGroupLabel}
+                onClick={(event) => {
+                  event.stopPropagation();
+                  onPingGroup();
+                }}
+              >
+                <ActivityIcon className={pingGroupBusy ? "icon-busy" : ""} width={15} height={15} />
+              </button>
+              <span className="bubble" role="tooltip">{pingGroupLabel}</span>
+            </span>
+          ) : null}
           {onRefresh ? (
             <button
               type="button"

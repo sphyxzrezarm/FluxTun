@@ -1,12 +1,13 @@
 import { useEffect, useState } from "react";
 import { emit } from "@tauri-apps/api/event";
 import { Check, Snowflake } from "lucide-react";
-import { invoke, listenEvent } from "../lib/api";
+import { api, invoke, listenEvent } from "../lib/api";
 import { versionIsNewer } from "../lib/version";
 import { hotkeyFromEvent } from "../lib/hotkey";
 import { writeStoredTheme } from "../lib/theme";
 import { readSnowfall, writeSnowfall } from "../lib/snowfall";
 import { AppVersion } from "./AppVersion";
+import { TelegramIcon } from "./Icons";
 import { GlassSelect } from "./GlassSelect";
 import { Switch } from "./Switch";
 import { t } from "../lib/i18n";
@@ -288,6 +289,14 @@ export function SettingsView() {
                   <div className="mt-1 text-[12.5px] leading-[1.35] tracking-[-0.005em]" style={{ color: "var(--muted)", fontVariantNumeric: "tabular-nums" }}>
                     {t(lang, "versionLabel")} <AppVersion version={appVersion} isBeta={isBeta} />
                   </div>
+                  <button
+                    type="button"
+                    className="telegram-link glass-pill mt-2 h-8 px-3 text-[12.5px] font-semibold"
+                    onClick={() => void api.openExternal("https://t.me/sphyx_dev")}
+                  >
+                    <TelegramIcon width={14} height={14} />
+                    <span>{t(lang, "telegramChannel")} · {t(lang, "telegramDev")}</span>
+                  </button>
                 </div>
                 <button
                   type="button"

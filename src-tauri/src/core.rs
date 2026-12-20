@@ -9,7 +9,7 @@ use std::sync::{Arc, Mutex};
 use std::thread;
 use std::time::{Duration, Instant};
 
-use tauri::{AppHandle, Emitter, Manager};
+use tauri::{AppHandle, Manager};
 
 use crate::models::{now_millis, Traffic};
 
@@ -29,7 +29,7 @@ pub fn note_speed(up: u64, down: u64) {
 pub fn last_speed() -> (u64, u64) {
     (SPEED_UP.load(Ordering::Relaxed), SPEED_DOWN.load(Ordering::Relaxed))
 }
-const MAX_LOGS: usize = 250;
+const MAX_LOGS: usize = 150;
 
 pub struct Hooks {
     pub on_log: Arc<dyn Fn(String) + Send + Sync>,
@@ -80,6 +80,10 @@ impl Core {
         self.generation
     }
 
+    pub fn pid_active(&self) -> bool {
+        self.pid.is_some() || self.status == "connected" || self.status == "connecting"
+    }
+
     pub fn push_log(&mut self, line: String) {
         if self.logs.len() >= MAX_LOGS {
             self.logs.pop_front();
@@ -118,7 +122,7 @@ impl Core {
         self.engine.clear();
         note_speed(0, 0);
         let _ = crate::system_proxy::disable();
-        stop_core_images();
+        kill_orphan_cores();
     }
 
     pub fn mark_connected(&mut self, server_id: String) {
@@ -154,7 +158,7 @@ impl Core {
         if self.pid.is_some() || self.status == "connected" || self.status == "connecting" {
             self.stop();
         } else {
-            stop_core_images();
+            kill_orphan_cores();
         }
         self.generation = self.generation.wrapping_add(1);
         let generation = self.generation;
@@ -326,20 +330,114 @@ pub fn ensure_xray_assets(exe: &Path) -> Result<(), String> {
     Ok(())
 }
 
-fn stop_core_images() {
+pub fn kill_orphan_cores() {
     #[cfg(windows)]
     {
-        use std::os::windows::process::CommandExt;
-        for image in ["sing-box.exe", "xray.exe"] {
-            let mut command = Command::new("taskkill");
-            command
-                .args(["/F", "/T", "/IM", image])
-                .stdin(Stdio::null())
-                .stdout(Stdio::null())
-                .stderr(Stdio::null())
-                .creation_flags(CREATE_NO_WINDOW);
-            let _ = command.status();
+        let roots = allowed_core_roots();
+        if roots.is_empty() {
+            return;
         }
+        for (pid, name) in core_process_list() {
+            let lower = name.to_ascii_lowercase();
+            if lower != "sing-box.exe" && lower != "xray.exe" {
+                continue;
+            }
+            let Some(path) = process_image_path(pid) else {
+                continue;
+            };
+            if path_under_roots(&path, &roots) {
+                terminate_pid(pid);
+            }
+        }
+    }
+}
+
+fn allowed_core_roots() -> Vec<PathBuf> {
+    let mut roots = Vec::new();
+    if let Ok(exe) = std::env::current_exe() {
+        if let Some(dir) = exe.parent() {
+            roots.push(dir.to_path_buf());
+            roots.push(dir.join("resources"));
+        }
+    }
+    roots.push(PathBuf::from(env!("CARGO_MANIFEST_DIR")).join("resources"));
+    roots.push(crate::store::data_dir());
+    roots
+        .into_iter()
+        .filter_map(|path| std::fs::canonicalize(&path).ok().or(Some(path)))
+        .collect()
+}
+
+fn path_under_roots(path: &Path, roots: &[PathBuf]) -> bool {
+    let resolved = std::fs::canonicalize(path).unwrap_or_else(|_| path.to_path_buf());
+    let needle = resolved.to_string_lossy().to_ascii_lowercase();
+    roots.iter().any(|root| {
+        let prefix = root.to_string_lossy().to_ascii_lowercase();
+        needle == prefix || needle.starts_with(&(prefix.clone() + "\\")) || needle.starts_with(&(prefix + "/"))
+    })
+}
+
+#[cfg(windows)]
+fn core_process_list() -> Vec<(u32, String)> {
+    let mut rows = Vec::new();
+    unsafe {
+        let snap = CreateToolhelp32Snapshot(0x0000_0002, 0);
+        if snap.is_null() || snap == (-1isize as *mut std::ffi::c_void) {
+            return rows;
+        }
+        let mut entry = ProcessEntry32W::default();
+        entry.dw_size = std::mem::size_of::<ProcessEntry32W>() as u32;
+        if Process32FirstW(snap, &mut entry) != 0 {
+            loop {
+                let end = entry.sz_exe_file.iter().position(|ch| *ch == 0).unwrap_or(entry.sz_exe_file.len());
+                rows.push((entry.th32_process_id, String::from_utf16_lossy(&entry.sz_exe_file[..end])));
+                if Process32NextW(snap, &mut entry) == 0 {
+                    break;
+                }
+            }
+        }
+        CloseHandle(snap);
+    }
+    rows
+}
+
+#[cfg(windows)]
+fn process_image_path(pid: u32) -> Option<PathBuf> {
+    unsafe {
+        let handle = OpenProcess(0x1000, 0, pid);
+        if handle.is_null() {
+            return None;
+        }
+        let mut buf = [0u16; 1024];
+        let mut size = buf.len() as u32;
+        let ok = QueryFullProcessImageNameW(handle, 0, buf.as_mut_ptr(), &mut size);
+        CloseHandle(handle);
+        if ok == 0 || size == 0 {
+            return None;
+        }
+        Some(PathBuf::from(String::from_utf16_lossy(&buf[..size as usize])))
+    }
+}
+
+#[cfg(windows)]
+#[repr(C)]
+struct ProcessEntry32W {
+    dw_size: u32,
+    cnt_usage: u32,
+    th32_process_id: u32,
+    th32_default_heap_id: usize,
+    th32_module_id: u32,
+    cnt_threads: u32,
+    th32_parent_process_id: u32,
+    pc_pri_class_base: i32,
+    dw_flags: u32,
+    sz_exe_file: [u16; 260],
+}
+
+#[cfg(windows)]
+impl Default for ProcessEntry32W {
+    fn default() -> Self {
+        unsafe { std::mem::zeroed() }
     }
 }
 
@@ -432,14 +530,7 @@ fn traffic_loop(app: AppHandle, flag: Arc<AtomicBool>) {
 }
 
 fn emit_main_traffic(app: &AppHandle, traffic: Traffic) {
-    let hidden = app
-        .get_webview_window("main")
-        .and_then(|window| window.is_visible().ok())
-        == Some(false);
-    if hidden {
-        return;
-    }
-    let _ = app.emit("traffic", traffic);
+    crate::window_state::emit_main(app, "traffic", traffic);
 }
 
 fn sample_process_traffic(app: &AppHandle, previous: &mut Option<(Instant, u64, u64)>) {
@@ -604,6 +695,10 @@ extern "system" {
     fn OpenProcess(access: u32, inherit: i32, pid: u32) -> *mut std::ffi::c_void;
     fn TerminateProcess(process: *mut std::ffi::c_void, code: u32) -> i32;
     fn CloseHandle(handle: *mut std::ffi::c_void) -> i32;
+    fn CreateToolhelp32Snapshot(flags: u32, pid: u32) -> *mut std::ffi::c_void;
+    fn Process32FirstW(snapshot: *mut std::ffi::c_void, entry: *mut ProcessEntry32W) -> i32;
+    fn Process32NextW(snapshot: *mut std::ffi::c_void, entry: *mut ProcessEntry32W) -> i32;
+    fn QueryFullProcessImageNameW(process: *mut std::ffi::c_void, flags: u32, name: *mut u16, size: *mut u32) -> i32;
     fn CreateJobObjectW(attributes: *mut std::ffi::c_void, name: *const u16) -> *mut std::ffi::c_void;
     fn SetInformationJobObject(job: *mut std::ffi::c_void, class: i32, info: *const std::ffi::c_void, length: u32) -> i32;
     fn AssignProcessToJobObject(job: *mut std::ffi::c_void, process: *mut std::ffi::c_void) -> i32;

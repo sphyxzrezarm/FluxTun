@@ -1,7 +1,8 @@
 import type { ComponentType } from "react";
 import { Coffee, Plus, Settings } from "lucide-react";
 import { AppVersion } from "./AppVersion";
-import { HomeIcon, LogsIcon, RouteIcon, ServersIcon } from "./Icons";
+import { HomeIcon, LogsIcon, RouteIcon, ServersIcon, TelegramIcon } from "./Icons";
+import { api } from "../lib/api";
 import { ModeSwitch } from "./ModeSwitch";
 import { QrButton } from "./QrButton";
 import { t } from "../lib/i18n";
@@ -74,6 +75,14 @@ export function Sidebar() {
         <button type="button" className="support-btn glass-pill w-full h-10 px-4 text-[13.5px] font-semibold whitespace-nowrap flex items-center justify-center gap-1.5" onClick={() => setSupport(true)}>
           <Coffee className="h-4 w-4 shrink-0" strokeWidth={1.8} />
           <span className="min-w-0 truncate">{t(lang, "supportProject")}</span>
+        </button>
+        <button
+          type="button"
+          className="telegram-link glass-pill"
+          onClick={() => void api.openExternal("https://t.me/sphyx_dev")}
+        >
+          <TelegramIcon width={15} height={15} />
+          <span className="min-w-0 truncate">{t(lang, "telegramDev")}</span>
         </button>
       </div>
       <div className="side-version tabular-nums px-1 text-[11px] mt-auto pt-3" style={{ color: "var(--muted)" }} title={`FluxTun ${formatAppVersion(state.appVersion, isBeta)}`}>

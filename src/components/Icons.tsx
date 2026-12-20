@@ -176,3 +176,12 @@ export function AutoRouteIcon(props: IconProps) {
     </svg>
   );
 }
+
+export function TelegramIcon(props: IconProps) {
+  return (
+    <svg {...base(props)}>
+      <path d="M21 5 3.6 11.4c-.8.3-.8 1.4.1 1.6l4.4 1.4 1.7 5.2c.2.7 1.1.9 1.6.3l2.4-2.6 4.5 3.3c.6.4 1.5.1 1.7-.7L22 6.2c.2-.8-.5-1.5-1-1.2z" />
+      <path d="m8.1 14.4 9.4-6.2-7.2 7.3" />
+    </svg>
+  );
+}
