@@ -2,7 +2,7 @@ use std::collections::{HashMap, HashSet};
 use std::fs;
 use std::path::PathBuf;
 
-use crate::models::{text, Database, ImportResult, ServerNode, SettingsPatch};
+use crate::models::{auto_server_available, best_auto_node, http_renew_url, is_auto_server_id, text, Database, ImportResult, ServerNode, SettingsPatch, AUTO_SERVER_ID};
 use crate::parser::{self, parse_share_link};
 
 pub struct SettingsEffect {
@@ -229,6 +229,13 @@ impl Store {
     }
 
     pub fn select(&mut self, id: &str) -> Result<(), String> {
+        if is_auto_server_id(id) {
+            if !auto_server_available(self.db.subscriptions.len(), &self.db.servers) {
+                return Err(text(self.lang(), "Автовыбор сейчас недоступен", "Auto Server is not available yet"));
+            }
+            self.db.settings.selected_server_id = Some(AUTO_SERVER_ID.to_string());
+            return self.save();
+        }
         let Some(server) = self.db.servers.iter().find(|server| server.id == id) else {
             return Err(text(self.lang(), "Сервер не найден", "Server not found"));
         };
@@ -239,6 +246,17 @@ impl Store {
         self.save()
     }
 
+    pub fn auto_selected(&self) -> bool {
+        self.db.settings.selected_server_id.as_deref().is_some_and(is_auto_server_id)
+    }
+
+    pub fn connect_node(&self) -> Option<&ServerNode> {
+        if self.auto_selected() {
+            return best_auto_node(&self.db.servers, None);
+        }
+        self.selected()
+    }
+
     pub fn delete_server(&mut self, id: &str) -> Result<bool, String> {
         let was_selected = self.db.settings.selected_server_id.as_deref() == Some(id);
         let before = self.db.servers.len();
@@ -246,11 +264,14 @@ impl Store {
         if self.db.servers.len() == before {
             return Err(text(self.lang(), "Сервер не найден", "Server not found"));
         }
+        let auto_dropped = self.auto_selected() && !auto_server_available(self.db.subscriptions.len(), &self.db.servers);
         if was_selected {
             self.db.settings.selected_server_id = None;
+        } else {
+            self.drop_auto_if_unavailable();
         }
         self.save()?;
-        Ok(was_selected)
+        Ok(was_selected || auto_dropped)
     }
 
     pub fn delete_subscription(&mut self, id: &str) -> Result<bool, String> {
@@ -261,14 +282,34 @@ impl Store {
         }
         let selected = self.db.settings.selected_server_id.clone();
         self.db.servers.retain(|server| server.subscription_id.as_deref() != Some(id));
-        let removed_selected = selected
-            .as_ref()
-            .is_some_and(|sid| !self.db.servers.iter().any(|server| &server.id == sid));
-        if removed_selected {
+        let auto = selected.as_deref().is_some_and(is_auto_server_id);
+        let auto_dropped = auto && !auto_server_available(self.db.subscriptions.len(), &self.db.servers);
+        if auto {
+            self.drop_auto_if_unavailable();
+        }
+        let removed_selected = if auto {
+            auto_dropped
+        } else {
+            selected
+                .as_ref()
+                .is_some_and(|sid| !self.db.servers.iter().any(|server| &server.id == sid))
+        };
+        if removed_selected && !auto {
             self.db.settings.selected_server_id = None;
         }
         self.save()?;
         Ok(removed_selected)
+    }
+
+    fn drop_auto_if_unavailable(&mut self) {
+        if self.auto_selected() && !auto_server_available(self.db.subscriptions.len(), &self.db.servers) {
+            self.db.settings.selected_server_id = self
+                .db
+                .servers
+                .iter()
+                .find(|server| !server.info && !server.is_divider)
+                .map(|server| server.id.clone());
+        }
     }
 
     pub fn apply_settings_patch(&mut self, patch: SettingsPatch) -> SettingsEffect {
@@ -441,6 +482,9 @@ impl Store {
 
     pub fn selected(&self) -> Option<&ServerNode> {
         let id = self.db.settings.selected_server_id.as_deref()?;
+        if is_auto_server_id(id) {
+            return best_auto_node(&self.db.servers, None);
+        }
         self.db.servers.iter().find(|server| server.id == id)
     }
 
@@ -471,6 +515,7 @@ impl Store {
             existing.download = fetched.download;
             existing.total = fetched.total;
             existing.expire = fetched.expire;
+            existing.renew_url = http_renew_url(&fetched.web_page_url, &fetched.support_url);
             existing.update_interval_hours = fetched.update_interval_hours;
             existing.notices = notices;
             return (existing.id.clone(), existing.name.clone());
@@ -489,6 +534,7 @@ impl Store {
             download: fetched.download,
             total: fetched.total,
             expire: fetched.expire,
+            renew_url: http_renew_url(&fetched.web_page_url, &fetched.support_url),
             update_interval_hours: fetched.update_interval_hours,
             notices,
             name_override: custom_name.is_some(),
@@ -748,6 +794,7 @@ fn assign_unique_server_ids(servers: &mut [ServerNode]) {
 
 fn rekey_servers(db: &mut Database) -> bool {
     let before: Vec<String> = db.servers.iter().map(|server| server.id.clone()).collect();
+    let selected_auto = db.settings.selected_server_id.as_deref().is_some_and(is_auto_server_id);
     let selected_idx = db.settings.selected_server_id.as_ref().and_then(|id| {
         db.servers.iter().position(|server| {
             &server.id == id && !server.info && !server.is_divider
@@ -756,11 +803,13 @@ fn rekey_servers(db: &mut Database) -> bool {
     assign_unique_server_ids(&mut db.servers);
     let mut changed = before.len() != db.servers.len()
         || before.iter().zip(db.servers.iter()).any(|(old, server)| old != &server.id);
-    if let Some(idx) = selected_idx {
-        let id = db.servers.get(idx).map(|server| server.id.clone());
-        if db.settings.selected_server_id != id {
-            db.settings.selected_server_id = id;
-            changed = true;
+    if !selected_auto {
+        if let Some(idx) = selected_idx {
+            let id = db.servers.get(idx).map(|server| server.id.clone());
+            if db.settings.selected_server_id != id {
+                db.settings.selected_server_id = id;
+                changed = true;
+            }
         }
     }
     changed
@@ -779,6 +828,9 @@ fn reconcile_selected_server(
     let Some(selected_id) = db.settings.selected_server_id.clone() else {
         return;
     };
+    if is_auto_server_id(&selected_id) {
+        return;
+    }
     if db
         .servers
         .iter()
@@ -850,17 +902,29 @@ fn lift_provider_notices(db: &mut Database) {
             }
         }
     }
-    let selected_missing = db
-        .settings
-        .selected_server_id
-        .as_ref()
-        .is_some_and(|id| !db.servers.iter().any(|server| &server.id == id));
+    let selected_missing = db.settings.selected_server_id.as_ref().is_some_and(|id| {
+        !is_auto_server_id(id) && !db.servers.iter().any(|server| &server.id == id)
+    });
     if selected_missing {
         db.settings.selected_server_id = db
             .servers
             .iter()
             .find(|server| !server.info && !server.is_divider)
             .map(|server| server.id.clone());
+    }
+    if db.settings.selected_server_id.as_deref().is_some_and(is_auto_server_id)
+        && !auto_server_available(db.subscriptions.len(), &db.servers)
+    {
+        db.settings.selected_server_id = db
+            .servers
+            .iter()
+            .find(|server| !server.info && !server.is_divider)
+            .map(|server| server.id.clone());
+    }
+    for sub in &mut db.subscriptions {
+        if sub.renew_url.trim().is_empty() {
+            sub.renew_url = http_renew_url(&sub.web_page_url, &sub.support_url);
+        }
     }
     for sub in &mut db.subscriptions {
         sub.notices.retain(|line| !parser::is_client_stub(line) && !noise_notice(line));

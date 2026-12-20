@@ -3,6 +3,11 @@ use serde::{Deserialize, Serialize};
 pub const MIXED_PORT: u16 = 10808;
 pub const CLASH_PORT: u16 = 9090;
 pub const TUN_ADDRESS: &str = "172.19.0.1/30";
+pub const AUTO_SERVER_ID: &str = "auto";
+
+pub fn is_auto_server_id(id: &str) -> bool {
+    id == AUTO_SERVER_ID
+}
 
 fn bypass_default() -> bool {
     true
@@ -213,6 +218,9 @@ pub struct Subscription {
     /// Unix seconds. `0` means the provider did not send an expiry.
     #[serde(default)]
     pub expire: u64,
+    /// HTTP(S) page used to renew the subscription.
+    #[serde(default)]
+    pub renew_url: String,
     /// `profile-update-interval` in hours. `0` means the default 6 hours.
     #[serde(default)]
     pub update_interval_hours: u64,
@@ -476,4 +484,59 @@ pub fn now_millis() -> u64 {
 
 pub fn new_id() -> String {
     uuid::Uuid::new_v4().to_string()
+}
+
+pub fn http_renew_url(web_page_url: &str, support_url: &str) -> String {
+    for value in [web_page_url, support_url] {
+        let url = value.trim();
+        if url.starts_with("https://") || url.starts_with("http://") {
+            return url.to_string();
+        }
+    }
+    String::new()
+}
+
+pub fn auto_server_available(subscriptions: usize, servers: &[ServerNode]) -> bool {
+    if subscriptions > 0 {
+        return true;
+    }
+    servers.iter().filter(|node| playable_auto_node(node) && node.subscription_id.is_none()).count() >= 5
+}
+
+pub fn playable_auto_node(node: &ServerNode) -> bool {
+    !node.info && !node.is_divider && !is_auto_stub_name(&node.name)
+}
+
+pub fn is_auto_stub_name(name: &str) -> bool {
+    let raw = name.trim();
+    if raw.is_empty() {
+        return true;
+    }
+    if raw.contains('⬇') || raw.contains('↓') || raw.contains('⤵') || raw.contains('👇') {
+        return true;
+    }
+    if raw.starts_with('⚠') {
+        return true;
+    }
+    let lower = raw.to_lowercase();
+    if lower.contains("резервн") && lower.contains("сервер") {
+        return true;
+    }
+    if lower.contains("reserve") && lower.contains("server") {
+        return true;
+    }
+    raw.chars().filter(|ch| ch.is_alphanumeric()).count() < 2
+}
+
+pub fn best_auto_node<'a>(servers: &'a [ServerNode], skip_id: Option<&str>) -> Option<&'a ServerNode> {
+    servers
+        .iter()
+        .filter(|node| playable_auto_node(node) && skip_id != Some(node.id.as_str()))
+        .filter(|node| node.ping_ms.unwrap_or(0) > 0)
+        .min_by_key(|node| node.ping_ms.unwrap_or(i64::MAX))
+}
+
+pub fn auto_pool_needs_ping(servers: &[ServerNode]) -> bool {
+    let pool: Vec<&ServerNode> = servers.iter().filter(|node| playable_auto_node(node)).collect();
+    !pool.is_empty() && pool.iter().all(|node| node.ping_ms.unwrap_or(0) <= 0)
 }

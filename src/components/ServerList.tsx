@@ -2,10 +2,12 @@ import { AnimatePresence, motion } from "framer-motion";
 import { ChevronDown, X } from "lucide-react";
 import { useCallback, useEffect, useState } from "react";
 import { CountryFlag } from "./CountryFlag";
-import { ActivityIcon, RefreshCwIcon } from "./Icons";
+import { ConfirmDeleteModal } from "./ConfirmDeleteModal";
+import { ActivityIcon, AutoRouteIcon, RefreshCwIcon } from "./Icons";
 import { ProviderCard, ProviderLinks, SubscriptionSummary } from "./ProviderCard";
 import { useServerMenu } from "./ServerMenu";
 import { api } from "../lib/api";
+import { AUTO_SERVER_ID, autoServerAvailable, autoServerDetail, bestAutoServer, isAutoServerId } from "../lib/autoServer";
 import { displayName, formatPing, pingTone } from "../lib/format";
 import { PingSparkline } from "./PingSparkline";
 import { t } from "../lib/i18n";
@@ -47,6 +49,7 @@ export function ServerList() {
   const [query, setQuery] = useState("");
   const [syncing, setSyncing] = useState(false);
   const [confirmDeleteId, setConfirmDeleteId] = useState<string | null>(null);
+  const [pendingDeleteSub, setPendingDeleteSub] = useState<Subscription | null>(null);
   const [collapsedSubs, setCollapsedSubs] = useState(() => readCollapsedIds());
   const toggleSubscriptionCollapsed = useCallback((id: string) => {
     setCollapsedSubs((prev) => {
@@ -59,6 +62,7 @@ export function ServerList() {
   }, []);
   useEffect(() => {
     setConfirmDeleteId(null);
+    setPendingDeleteSub(null);
   }, [tab]);
   useEffect(() => {
     if (!confirmDeleteId) return;
@@ -71,6 +75,11 @@ export function ServerList() {
     !needle || `${server.name} ${server.label} ${server.server}`.toLowerCase().includes(needle);
   const playable = state.servers.filter((server) => !server.info && !server.isDivider);
   const manual = playable.filter((server) => !server.subscriptionId && matches(server));
+  const showAuto = autoServerAvailable(state.subscriptions, state.servers);
+  const autoNeedle = needle;
+  const autoVisible = showAuto && (!autoNeedle || `${t(lang, "autoServer")} ${t(lang, "autoServerHint")}`.toLowerCase().includes(autoNeedle));
+  const autoBest = bestAutoServer(state.servers);
+  const autoSelected = isAutoServerId(state.settings.selectedServerId);
   async function refreshAll() {
     if (syncing) return;
     if (state.subscriptions.length === 0) {
@@ -116,7 +125,33 @@ export function ServerList() {
         </span>
       </div>
       <div className="list">
-        {manual.length === 0 && groups.every((group) => group.servers.length === 0) ? (
+        {autoVisible ? (
+          <button
+            type="button"
+            className={`auto-server-card glass${autoSelected ? " selected" : ""}`}
+            onClick={() => void selectServer(AUTO_SERVER_ID)}
+          >
+            <span className="auto-server-icon" aria-hidden>
+              <AutoRouteIcon width={18} height={18} />
+            </span>
+            <span className="min-w-0 flex-1">
+              <span className="block truncate text-[14px] font-semibold leading-[1.35] tracking-[-0.01em]">{t(lang, "autoServer")}</span>
+              <span className="block truncate text-[12.5px] leading-[1.35] tracking-[-0.005em] tabular-nums" style={{ color: "var(--muted)" }}>
+                {autoSelected && (state.connection.status === "connected" || state.connection.status === "connecting")
+                  ? autoServerDetail(state.servers, state.connection.serverId, true) || t(lang, "autoServerHint")
+                  : autoBest
+                    ? autoServerDetail(state.servers, autoBest.id, false)
+                    : t(lang, "autoServerHint")}
+              </span>
+            </span>
+            {autoBest ? (
+              <span className={`ping ${pingTone(autoBest.pingMs)}`}>{formatPing(autoBest.pingMs)}</span>
+            ) : (
+              <span className="ping none">—</span>
+            )}
+          </button>
+        ) : null}
+        {manual.length === 0 && groups.every((group) => group.servers.length === 0) && !autoVisible ? (
           <p className="px-2 text-sm" style={{ color: "var(--muted)" }}>{t(lang, "emptyServers")}</p>
         ) : null}
         {manual.length > 0 ? (
@@ -136,7 +171,7 @@ export function ServerList() {
             onPing={(id) => void pingOne(id)}
             onMenu={menu.open}
             onRefresh={() => void refreshSubscription(group.sub.id)}
-            onDeleteGroup={() => void removeSubscription(group.sub.id)}
+            onDeleteGroup={() => setPendingDeleteSub(group.sub)}
             pingLabel={t(lang, "ping")}
             deleteLabel={t(lang, "delete")}
             confirmLabel={t(lang, "confirmDelete")}
@@ -148,6 +183,15 @@ export function ServerList() {
           />
         ))}
       </div>
+      <ConfirmDeleteModal
+        name={pendingDeleteSub?.name ?? null}
+        onCancel={() => setPendingDeleteSub(null)}
+        onConfirm={() => {
+          const id = pendingDeleteSub?.id;
+          setPendingDeleteSub(null);
+          if (id) void removeSubscription(id);
+        }}
+      />
     </>
   );
 }
@@ -261,21 +305,12 @@ function Group({
             <button
               type="button"
               className="icon-btn danger"
-              onMouseLeave={() => {
-                if (confirmDeleteId === `group:${subscription?.id ?? title}`) setConfirmDeleteId(null);
-              }}
               onClick={(event) => {
                 event.stopPropagation();
-                const key = `group:${subscription?.id ?? title}`;
-                if (confirmDeleteId === key) {
-                  setConfirmDeleteId(null);
-                  onDeleteGroup();
-                } else {
-                  setConfirmDeleteId(key);
-                }
+                onDeleteGroup();
               }}
             >
-              {confirmDeleteId === `group:${subscription?.id ?? title}` ? confirmLabel : deleteLabel}
+              {deleteLabel}
             </button>
           ) : null}
         </span>

@@ -48,6 +48,7 @@ const demo: UiState = {
       download: 14_200_000_000,
       total: 100_000_000_000,
       expire: Math.floor(Date.UTC(2026, 11, 27) / 1000),
+      renewUrl: "https://example.com",
       notices: ["Ваш ID: tg_8194671270_v1"],
     },
   ],
@@ -67,7 +68,7 @@ const demo: UiState = {
     coreFound: true,
     activeCoreEngine: "",
   },
-  appVersion: "1.3.0",
+  appVersion: "1.3.1",
 };
 
 let mock = structuredClone(demo);
@@ -99,11 +100,16 @@ async function mockInvoke<T>(command: string, args?: Record<string, unknown>): P
       return false as T;
     case "connect": {
       if (!mock.settings.selectedServerId) throw new Error("no_server");
+      const auto = mock.settings.selectedServerId === "auto";
+      const best = [...mock.servers]
+        .filter((server) => !server.info && server.pingMs != null && server.pingMs > 0)
+        .sort((left, right) => (left.pingMs ?? 0) - (right.pingMs ?? 0))[0];
+      const serverId = auto ? best?.id ?? mock.servers.find((server) => !server.info)?.id ?? null : mock.settings.selectedServerId;
       mock.connection = {
         ...mock.connection,
         status: "connecting",
         error: null,
-        serverId: mock.settings.selectedServerId,
+        serverId,
         activeCoreEngine: mock.settings.coreEngine === "xray" ? "xray" : "sing-box",
       };
       publish();

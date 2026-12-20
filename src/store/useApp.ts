@@ -78,7 +78,7 @@ const initial: UiState = {
     coreFound: false,
     activeCoreEngine: "",
   },
-  appVersion: "1.3.0",
+  appVersion: "1.3.1",
 };
 
 interface AppStore {
@@ -462,6 +462,10 @@ export const useApp = create<AppStore>((set, get) => ({
     }
   },
   pingOne: (id) => guard(async () => {
+    if (id === "auto") {
+      await get().pingAll();
+      return;
+    }
     set((store) => ({ pingingIds: store.pingingIds.includes(id) ? store.pingingIds : [...store.pingingIds, id] }));
     try {
       const measured = measuredPing(await measureServerPing(id, STARTUP_PING_TRIES));

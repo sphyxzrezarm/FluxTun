@@ -48,6 +48,7 @@ export interface Subscription {
   download: number;
   total: number;
   expire: number;
+  renewUrl?: string;
   notices: string[];
   nameOverride?: boolean;
   allowInsecure?: boolean;

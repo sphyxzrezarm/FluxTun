@@ -344,7 +344,6 @@ struct TunnelPorts {
     connected: bool,
     http_port: u16,
     socks_port: u16,
-    tun: bool,
 }
 
 fn tunnel_ports(app: &AppHandle) -> TunnelPorts {
@@ -364,7 +363,6 @@ fn tunnel_ports(app: &AppHandle) -> TunnelPorts {
         connected: session.core.status == "connected",
         http_port,
         socks_port,
-        tun: session.store.db.settings.mode == "tun",
     }
 }
 
@@ -431,7 +429,7 @@ fn lookup_loop(app: AppHandle, generation: u64, delay: bool) {
         release_lookup(generation);
         return;
     }
-    let waits: &[u64] = if delay { &[0, 700, 1500, 2600] } else { &[0] };
+    let waits: &[u64] = if delay { &[0, 800, 800] } else { &[0, 800] };
     for (index, wait) in waits.iter().copied().enumerate() {
         if index > 0 {
             thread::sleep(Duration::from_millis(wait));
@@ -522,31 +520,20 @@ async fn probe_tunnel(ports: &TunnelPorts) -> Option<PublicExit> {
     if !ports.connected {
         return None;
     }
+    let socks = proxy_client(&format!("socks5h://127.0.0.1:{}", ports.socks_port), ports.socks_port != 0);
     let http = proxy_client(&format!("http://127.0.0.1:{}", ports.http_port), ports.http_port != 0);
-    let socks = if ports.socks_port != 0 && ports.socks_port != ports.http_port {
-        proxy_client(&format!("socks5h://127.0.0.1:{}", ports.socks_port), true)
-    } else {
-        None
-    };
-    let direct = if ports.tun { direct_client() } else { None };
     for url in ["https://ipwho.is/", "https://ipinfo.io/json"] {
-        if let Some(hit) = ask_json(http.as_ref(), url).await {
-            return Some(hit);
-        }
         if let Some(hit) = ask_json(socks.as_ref(), url).await {
             return Some(hit);
         }
-        if let Some(hit) = ask_json(direct.as_ref(), url).await {
+        if let Some(hit) = ask_json(http.as_ref(), url).await {
             return Some(hit);
         }
-    }
-    if let Some(hit) = ask_trace(http.as_ref()).await {
-        return Some(hit);
     }
     if let Some(hit) = ask_trace(socks.as_ref()).await {
         return Some(hit);
     }
-    ask_trace(direct.as_ref()).await
+    ask_trace(http.as_ref()).await
 }
 
 fn proxy_client(proxy_url: &str, enabled: bool) -> Option<reqwest::Client> {
@@ -554,22 +541,17 @@ fn proxy_client(proxy_url: &str, enabled: bool) -> Option<reqwest::Client> {
         return None;
     }
     let proxy = reqwest::Proxy::all(proxy_url).ok()?;
-    exit_client(Some(proxy), false)
+    exit_client(Some(proxy))
 }
 
-fn direct_client() -> Option<reqwest::Client> {
-    exit_client(None, true)
-}
-
-fn exit_client(proxy: Option<reqwest::Proxy>, bare: bool) -> Option<reqwest::Client> {
+fn exit_client(proxy: Option<reqwest::Proxy>) -> Option<reqwest::Client> {
     let mut builder = reqwest::Client::builder()
         .timeout(Duration::from_secs(4))
         .connect_timeout(Duration::from_secs(2))
+        .no_proxy()
         .user_agent(concat!("FluxTun/", env!("CARGO_PKG_VERSION")));
     if let Some(proxy) = proxy {
         builder = builder.proxy(proxy);
-    } else if bare {
-        builder = builder.no_proxy();
     }
     builder.build().ok()
 }

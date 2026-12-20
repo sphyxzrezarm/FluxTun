@@ -157,9 +157,15 @@ fn begin_connect(session: &mut Session, app: &AppHandle) -> Result<std::sync::mp
     }
     let server = session
         .store
-        .selected()
+        .connect_node()
         .cloned()
-        .ok_or_else(|| "no_server".to_string())?;
+        .ok_or_else(|| {
+            if session.store.auto_selected() {
+                text(&lang, "Нет доступных серверов для автовыбора", "No live servers for Auto Server")
+            } else {
+                "no_server".to_string()
+            }
+        })?;
     let settings = session.store.db.settings.clone();
     let engine = choose_engine(&server, &settings);
     let dir = store::data_dir();
@@ -289,6 +295,14 @@ fn is_admin() -> bool {
 
 #[tauri::command]
 pub async fn connect(app: AppHandle) -> Result<UiState, String> {
+    let needs_ping = {
+        let state = app.state::<AppState>();
+        let session = lock(&state.inner);
+        session.store.auto_selected() && crate::models::auto_pool_needs_ping(&session.store.db.servers)
+    };
+    if needs_ping {
+        let _ = ping_all_servers(app.clone()).await;
+    }
     let rx = {
         let state = app.state::<AppState>();
         let mut session = lock(&state.inner);
@@ -1308,6 +1322,9 @@ pub fn prepare_auto_connect(app: &AppHandle) -> bool {
     let Some(fallback) = session.store.db.servers.iter().find(|server| !server.info).map(|server| server.id.clone()) else {
         return false;
     };
+    if session.store.auto_selected() {
+        return crate::models::auto_server_available(session.store.db.subscriptions.len(), &session.store.db.servers);
+    }
     if session.store.selected().is_none() {
         session.store.db.settings.selected_server_id = Some(fallback);
         let _ = session.store.save();

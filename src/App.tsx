@@ -3,6 +3,7 @@ import { AnimatePresence, motion } from "framer-motion";
 import { AddConfigurationModal } from "./components/AddConfigurationModal";
 import { AdminDialog } from "./components/AdminDialog";
 import { ConflictWarningModal } from "./components/ConflictWarningModal";
+import { ExpireBanner } from "./components/ExpireBanner";
 import { SupportModal } from "./components/SupportModal";
 import { HomeView } from "./components/HomeView";
 import { LogsView } from "./components/LogsView";
@@ -142,22 +143,25 @@ export function App() {
         <div className="workspace">
           <Sidebar />
           <div className="stage">
-            <AnimatePresence mode="wait">
-              <motion.div
-                key={tab}
-                className="page"
-                initial={{ opacity: 0, y: 8 }}
-                animate={{ opacity: 1, y: 0 }}
-                exit={{ opacity: 0, y: -6 }}
-                transition={{ duration: 0.18 }}
-              >
-                {tab === "home" ? <HomeView /> : null}
-                {tab === "servers" ? <ServersView /> : null}
-                {tab === "routing" ? <RoutingView /> : null}
-                {tab === "logs" ? <LogsView /> : null}
-                {tab === "settings" ? <SettingsView /> : null}
-              </motion.div>
-            </AnimatePresence>
+            <ExpireBanner />
+            <div className="stage-pages">
+              <AnimatePresence mode="wait">
+                <motion.div
+                  key={tab}
+                  className="page"
+                  initial={{ opacity: 0, y: 8 }}
+                  animate={{ opacity: 1, y: 0 }}
+                  exit={{ opacity: 0, y: -6 }}
+                  transition={{ duration: 0.18 }}
+                >
+                  {tab === "home" ? <HomeView /> : null}
+                  {tab === "servers" ? <ServersView /> : null}
+                  {tab === "routing" ? <RoutingView /> : null}
+                  {tab === "logs" ? <LogsView /> : null}
+                  {tab === "settings" ? <SettingsView /> : null}
+                </motion.div>
+              </AnimatePresence>
+            </div>
           </div>
         </div>
       ) : (

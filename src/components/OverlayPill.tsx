@@ -273,7 +273,7 @@ export function OverlayPill() {
     }
   }
 
-  const ip = data.externalIp.trim() || t(lang, "overlayLocalIp");
+  const ip = data.connected ? data.externalIp.trim() || t(lang, "exitUnknown") : t(lang, "overlayLocalIp");
   const sample = data.connected ? quality : null;
   const noAnswer = !sample || sample.pingMs == null;
   const pingText = noAnswer ? "—" : `${sample.pingMs}ms`;
@@ -371,7 +371,7 @@ export function OverlayPill() {
                 <span className={`inline-block ${topMuted}`} style={metricStyle}>↑ {formatRate(data.uploadSpeed)}</span>
               </span>
               <span className="ml-2 flex shrink-0 items-center gap-1.5">
-                <CountryFlag code={data.countryCode} compact />
+                <CountryFlag code={data.connected ? data.countryCode : ""} compact />
                 <span className={`shrink-0 tabular-nums ${ipClass}`}>{ip}</span>
               </span>
             </div>

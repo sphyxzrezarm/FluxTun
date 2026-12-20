@@ -3,9 +3,10 @@ import { X } from "lucide-react";
 import { ConnectButton } from "./ConnectButton";
 import { PingSparkline } from "./PingSparkline";
 import { CountryFlag } from "./CountryFlag";
-import { ActivityIcon, ChevronRight, DownIcon, RefreshCwIcon, UpIcon } from "./Icons";
+import { ActivityIcon, AutoRouteIcon, ChevronRight, DownIcon, RefreshCwIcon, UpIcon } from "./Icons";
 import { Sparkline } from "./SpeedChart";
 import { useServerMenu } from "./ServerMenu";
+import { autoServerCaption, autoServerDetail, bestAutoServer, isAutoServerId } from "../lib/autoServer";
 import { displayName, formatDuration, formatPing, formatRate, formatTotal, pingTone } from "../lib/format";
 import { t } from "../lib/i18n";
 import { isSuspended, subscribePresence } from "../lib/presence";
@@ -34,7 +35,14 @@ export function HomeView() {
   const lang = state.settings.language;
   const pingHistory = useApp((store) => store.pingHistory);
   const status = state.connection.status;
-  const server = state.servers.find((item) => item.id === state.settings.selectedServerId && !item.info);
+  const autoSelected = isAutoServerId(state.settings.selectedServerId);
+  const autoBest = bestAutoServer(state.servers);
+  const resolvedAuto = (status === "connected" || status === "connecting") && state.connection.serverId
+    ? state.servers.find((item) => item.id === state.connection.serverId && !item.info)
+    : autoBest;
+  const server = autoSelected
+    ? resolvedAuto
+    : state.servers.find((item) => item.id === state.settings.selectedServerId && !item.info);
   const [now, setNow] = useState(() => Date.now());
   const [testing, setTesting] = useState(false);
   const menu = useServerMenu();
@@ -74,7 +82,10 @@ export function HomeView() {
       if (timer || isSuspended()) return;
       timer = window.setInterval(() => void refreshExit(), 15000);
     };
-    if (!isSuspended()) void refreshExit();
+    const retries = [1000, 1800, 2600].map((delay) => window.setTimeout(() => void refreshExit(), delay));
+    if (!isSuspended()) {
+      void refreshExit();
+    }
     start();
     const unsub = subscribePresence((hidden) => {
       if (hidden) stop();
@@ -82,6 +93,7 @@ export function HomeView() {
     });
     return () => {
       stop();
+      retries.forEach((id) => window.clearTimeout(id));
       unsub();
     };
   }, [status, refreshExit]);
@@ -126,9 +138,38 @@ export function HomeView() {
             className="server-card glass group min-w-0 flex-1 cursor-pointer transition hover:bg-white/10 hover:border-white/25 active:scale-[0.99]"
             onClick={() => setTab("servers")}
           >
-            <CountryFlag code={server ? server.flag : ""} className="shrink-0" />
+            {autoSelected ? (
+              <span className="auto-server-icon shrink-0" aria-hidden>
+                <AutoRouteIcon width={18} height={18} />
+              </span>
+            ) : (
+              <CountryFlag code={server ? server.flag : ""} className="shrink-0" />
+            )}
             <span className="flex min-w-0 flex-col">
-              {server ? (
+              {autoSelected ? (
+                <>
+                  <span className="truncate text-sm font-semibold sm:text-base tabular-nums">
+                    {status === "connected" || status === "connecting"
+                      ? autoServerCaption(lang, state.servers, state.connection.serverId, true)
+                      : t(lang, "autoServer")}
+                  </span>
+                  <span
+                    className={`mt-0.5 truncate text-xs font-medium leading-tight tabular-nums ${state.settings.theme === "monochrome" ? "text-neutral-400" : ""}`}
+                    style={
+                      state.settings.theme === "monochrome"
+                        ? undefined
+                        : {
+                            color:
+                              state.settings.theme === "light"
+                                ? "color-mix(in srgb, var(--accent) 78%, #1c2030)"
+                                : "var(--accent)",
+                          }
+                    }
+                  >
+                    {autoServerDetail(state.servers, state.connection.serverId, status === "connected" || status === "connecting") || t(lang, "autoServerHint")}
+                  </span>
+                </>
+              ) : server ? (
                 <>
                   <span className="truncate text-sm font-semibold sm:text-base">{displayName(server.name)}</span>
                   <span
@@ -172,11 +213,11 @@ export function HomeView() {
           <button
             type="button"
             className="ping-test glass-pill"
-            disabled={!server || testing}
+            disabled={(!server && !autoSelected) || testing}
             onClick={() => {
-              if (!server) return;
               setTesting(true);
-              void pingOne(server.id).finally(() => setTesting(false));
+              const work = autoSelected ? pingAll() : server ? pingOne(server.id) : Promise.resolve();
+              void work.finally(() => setTesting(false));
             }}
           >
             <ActivityIcon className={testing ? "icon-busy" : ""} width={16} height={16} />

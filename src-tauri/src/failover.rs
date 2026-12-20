@@ -53,6 +53,7 @@ async fn probe(app: &AppHandle) -> Option<(String, String)> {
             server_id: session.core.server_id.clone().unwrap_or_default(),
             http_port: session.core.listen_port,
             socks_port: session.core.socks_port,
+            auto: session.store.auto_selected(),
         }
     };
     if snapshot.server_id.is_empty() || (snapshot.http_port == 0 && snapshot.socks_port == 0) {
@@ -71,13 +72,14 @@ async fn probe(app: &AppHandle) -> Option<(String, String)> {
     if !direct_ok().await {
         return None;
     }
-    switch_away(app, &snapshot.server_id).await
+    switch_away(app, &snapshot.server_id, snapshot.auto).await
 }
 
 struct LiveTunnel {
     server_id: String,
     http_port: u16,
     socks_port: u16,
+    auto: bool,
 }
 
 async fn tunnel_ok(tunnel: &LiveTunnel) -> bool {
@@ -139,17 +141,25 @@ fn bare() -> Option<reqwest::Client> {
         .ok()
 }
 
-async fn switch_away(app: &AppHandle, failed_id: &str) -> Option<(String, String)> {
+async fn switch_away(app: &AppHandle, failed_id: &str, auto: bool) -> Option<(String, String)> {
     let next = {
         let state = app.state::<AppState>();
-        let session = lock(&state.inner);
+        let mut session = lock(&state.inner);
         if session.core.status != "connected" || session.core.server_id.as_deref() != Some(failed_id) {
             return None;
         }
-        pick_replacement(&session.store.db.servers, failed_id)
+        if auto {
+            session.store.apply_pings(&[(failed_id.to_string(), 0)]);
+            let _ = session.store.save();
+        }
+        pick_replacement(&session.store.db.servers, failed_id, auto)
     }?;
     let (id, name) = next;
-    let view = commands::select_server(app.clone(), id.clone()).await.ok()?;
+    let view = if auto {
+        commands::connect(app.clone()).await.ok()?
+    } else {
+        commands::select_server(app.clone(), id.clone()).await.ok()?
+    };
     if view.connection.status == "connected" || view.connection.status == "connecting" {
         Some((id, name))
     } else {
@@ -157,7 +167,11 @@ async fn switch_away(app: &AppHandle, failed_id: &str) -> Option<(String, String
     }
 }
 
-fn pick_replacement(nodes: &[ServerNode], failed_id: &str) -> Option<(String, String)> {
+fn pick_replacement(nodes: &[ServerNode], failed_id: &str, global: bool) -> Option<(String, String)> {
+    if global {
+        let chosen = crate::models::best_auto_node(nodes, Some(failed_id))?;
+        return Some((chosen.id.clone(), chosen.name.clone()));
+    }
     let failed = nodes.iter().find(|node| node.id == failed_id);
     let same_subscription = failed.and_then(|node| node.subscription_id.clone());
     let playable = |node: &&ServerNode| !node.info && !node.is_divider && node.id != failed_id;
@@ -212,8 +226,21 @@ mod tests {
             node("other", Some(12), false, Some("else")),
             node("note", None, true, Some("sub")),
         ];
-        let (id, _) = pick_replacement(&nodes, "dead").unwrap();
+        let (id, _) = pick_replacement(&nodes, "dead", false).unwrap();
         assert_eq!(id, "fast");
+    }
+
+    #[test]
+    fn auto_mode_picks_the_fastest_node_across_subscriptions() {
+        let nodes = vec![
+            node("dead", Some(40), false, Some("sub")),
+            node("slow", Some(220), false, Some("sub")),
+            node("fast", Some(55), false, Some("sub")),
+            node("other", Some(12), false, Some("else")),
+            node("note", None, true, Some("sub")),
+        ];
+        let (id, _) = pick_replacement(&nodes, "dead", true).unwrap();
+        assert_eq!(id, "other");
     }
 
     #[test]
@@ -222,7 +249,7 @@ mod tests {
             node("dead", Some(40), false, None),
             node("next", None, false, None),
         ];
-        let (id, _) = pick_replacement(&nodes, "dead").unwrap();
+        let (id, _) = pick_replacement(&nodes, "dead", false).unwrap();
         assert_eq!(id, "next");
     }
 }

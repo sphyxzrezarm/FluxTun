@@ -4,6 +4,7 @@ import { t } from "../lib/i18n";
 import { useApp } from "../store/useApp";
 import type { Language, Subscription } from "../types";
 import { ExternalLinkIcon, InfoIcon, MegaphoneIcon } from "./Icons";
+import { subscriptionRenewUrl } from "./ExpireBanner";
 
 const LINK = /https?:\/\/[^\s<>]+|tg:\/\/[^\s<>]+/g;
 
@@ -21,7 +22,8 @@ export function SubscriptionSummary({ sub, lang }: { sub: Subscription; lang: La
   const announce = sub.announce.trim();
   const used = sub.upload + sub.download;
   const hasQuota = sub.total > 0 || used > 0 || sub.expire > 0;
-  if (!announce && !hasQuota) return null;
+  const renewUrl = subscriptionRenewUrl(sub);
+  if (!announce && !hasQuota && !renewUrl) return null;
   const ratio = sub.total > 0 ? Math.min(1, used / sub.total) : 0;
   const warn = ratio > 0.85;
   const expireSoon = sub.expire > 0 && sub.expire * 1000 - Date.now() < 3 * 86_400_000;
@@ -30,15 +32,24 @@ export function SubscriptionSummary({ sub, lang }: { sub: Subscription; lang: La
       {announce ? (
         <p className="sub-announce text-xs text-white/65 mt-1 mb-2 leading-relaxed">{linkify(announce, (url) => void api.openExternal(url))}</p>
       ) : null}
-      {hasQuota ? (
+      {hasQuota || renewUrl ? (
         <div className="provider-quota">
           <div className="provider-quota-line">
-            {sub.total > 0 ? (
-              <b className={warn ? "warn" : ""}>{formatGb(used)} / {formatGb(sub.total)} {t(lang, "gb")}</b>
+            {hasQuota ? (
+              sub.total > 0 ? (
+                <b className={warn ? "warn" : ""}>{formatGb(used)} / {formatGb(sub.total)} {t(lang, "gb")}</b>
+              ) : (
+                <b>{formatGb(used)} {t(lang, "gb")} • {t(lang, "unlimited")}</b>
+              )
             ) : (
-              <b>{formatGb(used)} {t(lang, "gb")} • {t(lang, "unlimited")}</b>
+              <b />
             )}
             {sub.expire > 0 ? <span className={expireSoon ? "expire warn" : "expire"}>{t(lang, "until")} {formatExpire(sub.expire)}</span> : null}
+            {renewUrl ? (
+              <button type="button" className="provider-link" onClick={() => void api.openExternal(renewUrl)}>
+                {t(lang, "renew")}
+              </button>
+            ) : null}
           </div>
           {sub.total > 0 ? (
             <div className={warn ? "quota-bar warn" : "quota-bar"} aria-hidden="true">

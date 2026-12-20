@@ -220,6 +220,14 @@ const ru = {
   autoFailover: "Автопереключение сервера",
   autoFailoverHint: "Если узел перестаёт отвечать, FluxTun переключается на самый быстрый живой сервер.",
   failoverToast: "Сервер недоступен — переключено на {name}",
+  autoServer: "Автовыбор",
+  autoServerHint: "Самый быстрый узел среди всех подписок и своих серверов",
+  autoServerLive: "Автовыбор · {name} ({ping})",
+  renew: "Продлить",
+  subscriptionExpiresSoon: "Подписка скоро закончится",
+  subscriptionExpired: "Срок подписки истёк",
+  deleteSubscriptionTitle: "Удалить подписку?",
+  deleteSubscriptionBody: "Серверы этой подписки будут удалены из списка.",
 } as const;
 
 const en: Record<keyof typeof ru, string> = {
@@ -442,6 +450,14 @@ const en: Record<keyof typeof ru, string> = {
   autoFailover: "Auto-failover",
   autoFailoverHint: "If the current server stops responding, FluxTun switches to the fastest live server.",
   failoverToast: "Server unavailable — switched to {name}",
+  autoServer: "Auto Server",
+  autoServerHint: "Fastest node across every subscription and manual server",
+  autoServerLive: "Auto Server · {name} ({ping})",
+  renew: "Renew",
+  subscriptionExpiresSoon: "Subscription expires soon",
+  subscriptionExpired: "Subscription has expired",
+  deleteSubscriptionTitle: "Delete subscription?",
+  deleteSubscriptionBody: "Servers from this subscription will be removed from the list.",
 };
 
 export type Key = keyof typeof ru;

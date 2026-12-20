@@ -343,16 +343,16 @@ fn read_provider_headers(headers: &HeaderMap) -> ProviderHeaders {
     let (upload, download, total, expire) = headers
         .get("subscription-userinfo")
         .map(header_string)
-        .map(|value| parse_userinfo(&value))
+        .map(|value| parse_userinfo(&decode_header_text(&value)))
         .unwrap_or((0, 0, 0, 0));
     ProviderHeaders {
         title: headers.get("profile-title").map(header_string).map(|value| decode_header_text(&value)).unwrap_or_default(),
         announce: headers.get("announce").map(header_string).map(|value| decode_header_text(&value)).unwrap_or_default(),
-        support_url: headers.get("support-url").map(header_string).map(|value| valid_link(&value)).unwrap_or_default(),
+        support_url: headers.get("support-url").map(header_string).map(|value| valid_link(&decode_header_text(&value))).unwrap_or_default(),
         web_page_url: headers
             .get("profile-web-page-url")
             .map(header_string)
-            .map(|value| valid_link(&value))
+            .map(|value| valid_link(&decode_header_text(&value)))
             .unwrap_or_default(),
         upload,
         download,
@@ -463,6 +463,18 @@ mod tests {
         );
         assert_eq!(valid_link("tg://resolve?domain=help"), "tg://resolve?domain=help");
         assert!(valid_link("javascript:alert(1)").is_empty());
+        let renew = base64::Engine::encode(&base64::engine::general_purpose::STANDARD, "https://pay.example/renew");
+        assert_eq!(valid_link(&decode_header_text(&format!("base64:{renew}"))), "https://pay.example/renew");
+        assert_eq!(
+            parse_userinfo(&decode_header_text(&format!(
+                "base64:{}",
+                base64::Engine::encode(
+                    &base64::engine::general_purpose::STANDARD,
+                    "upload=1; download=2; total=3; expire=1797206400"
+                )
+            ))),
+            (1, 2, 3, 1797206400)
+        );
     }
 
     #[test]
