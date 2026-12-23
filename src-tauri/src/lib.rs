@@ -7,9 +7,11 @@ mod elevate;
 mod failover;
 mod game;
 mod models;
+mod netiface;
 mod overlay;
 mod parser;
 mod ping;
+mod power;
 mod store;
 mod subscription;
 mod system_proxy;
@@ -62,6 +64,7 @@ pub fn run() {
                     }
                 });
             }
+            crate::power::protect_process();
             commands::clear_stale_update();
             core::kill_orphan_cores();
             let _ = system_proxy::recover();
@@ -135,8 +138,9 @@ pub fn run() {
                 WindowEvent::Focused(_) | WindowEvent::Resized(_) => {
                     let was_visible = window_state::is_visible();
                     window_state::sync_from_window(window.app_handle());
-                    if !was_visible && window_state::is_visible() {
-                        commands::emit_state(window.app_handle());
+                    let now_visible = window_state::is_visible();
+                    if was_visible != now_visible {
+                        tray::note_visibility(window.app_handle(), now_visible);
                     }
                 }
                 _ => {}

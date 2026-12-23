@@ -1,7 +1,7 @@
 use std::sync::atomic::{AtomicBool, AtomicU64, AtomicU8, Ordering};
 use std::time::{Duration, SystemTime, UNIX_EPOCH};
 
-use tauri::{AppHandle, Emitter, Manager};
+use tauri::{AppHandle, Manager};
 
 use crate::commands::{self, lock, AppState};
 use crate::models::ServerNode;
@@ -35,7 +35,8 @@ async fn tick(app: &AppHandle) {
     let switched = probe(app).await;
     PROBE_BUSY.store(false, Ordering::Release);
     if let Some((id, name)) = switched {
-        let _ = app.emit(
+        crate::window_state::emit_main(
+            app,
             "server-failover",
             serde_json::json!({ "serverId": id, "serverName": name }),
         );
@@ -71,7 +72,7 @@ async fn probe(app: &AppHandle) -> Option<(String, String)> {
     }
     MISSES.store(0, Ordering::Release);
     let now = unix_secs();
-    if now.saturating_sub(LAST_SWITCH.load(Ordering::Acquire)) < 45 {
+    if now.saturating_sub(LAST_SWITCH.load(Ordering::Acquire)) < 60 {
         return None;
     }
     if !direct_ok().await {
@@ -97,6 +98,13 @@ struct LiveTunnel {
 
 async fn tunnel_ok(tunnel: &LiveTunnel) -> bool {
     if tunnel.socks_port != 0 {
+        let port = tunnel.socks_port;
+        let warmed = tokio::task::spawn_blocking(move || crate::ping::tunnel_ping_ms(port).is_some())
+            .await
+            .unwrap_or(false);
+        if warmed {
+            return true;
+        }
         if let Some(client) = proxied(&format!("socks5h://127.0.0.1:{}", tunnel.socks_port)) {
             if reach(&client).await {
                 return true;
@@ -137,8 +145,8 @@ fn proxied(url: &str) -> Option<reqwest::Client> {
     let proxy = reqwest::Proxy::all(url).ok()?;
     reqwest::Client::builder()
         .proxy(proxy)
-        .timeout(Duration::from_secs(3))
-        .connect_timeout(Duration::from_secs(3))
+        .timeout(Duration::from_secs(4))
+        .connect_timeout(Duration::from_secs(4))
         .user_agent(concat!("FluxTun/", env!("CARGO_PKG_VERSION")))
         .build()
         .ok()
@@ -147,8 +155,8 @@ fn proxied(url: &str) -> Option<reqwest::Client> {
 fn bare() -> Option<reqwest::Client> {
     reqwest::Client::builder()
         .no_proxy()
-        .timeout(Duration::from_secs(3))
-        .connect_timeout(Duration::from_secs(3))
+        .timeout(Duration::from_secs(4))
+        .connect_timeout(Duration::from_secs(4))
         .user_agent(concat!("FluxTun/", env!("CARGO_PKG_VERSION")))
         .build()
         .ok()

@@ -47,8 +47,8 @@ pub fn hud() -> Option<GameHud> {
         }
     }
     let next = detect_game().map(|(name, pid)| {
-        let ping_ms = match_endpoint(pid).and_then(|(ip, port)| {
-            crate::ping::tcp_ping(&ip.to_string(), port, false).or_else(|| crate::ping::icmp_ping(&ip.to_string()))
+        let ping_ms = match_endpoint(pid, name).and_then(|(ip, _port)| {
+            crate::ping::icmp_echo(ip).or_else(|| crate::ping::tcp_ping(&ip.to_string(), _port, false))
         });
         GameHud {
             name: name.to_string(),
@@ -78,26 +78,47 @@ fn detect_game() -> Option<(&'static str, u32)> {
     }
 }
 
-fn match_endpoint(pid: u32) -> Option<(Ipv4Addr, u16)> {
+fn match_endpoint(pid: u32, game: &str) -> Option<(Ipv4Addr, u16)> {
     #[cfg(windows)]
     {
-        let udp_live = udp_pid_active(pid);
         let mut counts = std::collections::HashMap::<(Ipv4Addr, u16), u32>::new();
         for endpoint in tcp_remotes(pid) {
-            if public_v4(endpoint.0) {
+            if game_endpoint(endpoint.0, endpoint.1) {
                 *counts.entry(endpoint).or_insert(0) += 1;
             }
         }
-        if counts.is_empty() && !udp_live {
-            return None;
+        if game == "Roblox" {
+            let preferred: Vec<_> = counts
+                .iter()
+                .filter(|((ip, _), _)| roblox_game_net(*ip))
+                .map(|(endpoint, count)| (*endpoint, *count))
+                .collect();
+            if let Some((endpoint, _)) = preferred.into_iter().max_by_key(|(_, count)| *count) {
+                return Some(endpoint);
+            }
         }
         counts.into_iter().max_by_key(|(_, count)| *count).map(|(endpoint, _)| endpoint)
     }
     #[cfg(not(windows))]
     {
-        let _ = pid;
+        let _ = (pid, game);
         None
     }
+}
+
+fn game_endpoint(ip: Ipv4Addr, port: u16) -> bool {
+    public_v4(ip) && port != 80 && port != 443
+}
+
+fn roblox_game_net(ip: Ipv4Addr) -> bool {
+    let octets = ip.octets();
+    if octets[0] == 128 && octets[1] == 116 {
+        return true;
+    }
+    if octets[0] == 209 && octets[1] == 206 && (32..=63).contains(&octets[2]) {
+        return true;
+    }
+    octets[0] == 162 && octets[1] == 223 && (16..=31).contains(&octets[2])
 }
 
 fn public_v4(ip: Ipv4Addr) -> bool {
@@ -105,10 +126,19 @@ fn public_v4(ip: Ipv4Addr) -> bool {
     if ip.is_loopback() || ip.is_unspecified() || ip.is_broadcast() || ip.is_multicast() || ip.is_link_local() {
         return false;
     }
-    if octets[0] == 10 || octets[0] == 127 || (octets[0] == 192 && octets[1] == 168) {
+    if octets[0] == 0 || octets[0] == 10 || octets[0] == 127 || (octets[0] == 192 && octets[1] == 168) {
         return false;
     }
     if octets[0] == 172 && (16..=31).contains(&octets[1]) {
+        return false;
+    }
+    if octets[0] == 169 && octets[1] == 254 {
+        return false;
+    }
+    if octets[0] == 198 && (octets[1] == 18 || octets[1] == 19) {
+        return false;
+    }
+    if octets[0] >= 224 {
         return false;
     }
     if octets[0] == 100 && (64..=127).contains(&octets[1]) {
@@ -177,35 +207,6 @@ fn tcp_remotes(pid: u32) -> Vec<(Ipv4Addr, u16)> {
 }
 
 #[cfg(windows)]
-fn udp_pid_active(pid: u32) -> bool {
-    let mut size = 0u32;
-    unsafe {
-        GetExtendedUdpTable(std::ptr::null_mut(), &mut size, 0, 2, 1, 0);
-    }
-    if size == 0 {
-        return false;
-    }
-    let mut buf = vec![0u8; size as usize];
-    let status = unsafe { GetExtendedUdpTable(buf.as_mut_ptr() as *mut _, &mut size, 0, 2, 1, 0) };
-    if status != 0 || buf.len() < 4 {
-        return false;
-    }
-    let count = u32::from_le_bytes(buf[0..4].try_into().unwrap_or([0; 4])) as usize;
-    let row_size = 12usize;
-    for index in 0..count {
-        let offset = 4 + index * row_size;
-        if offset + row_size > buf.len() {
-            break;
-        }
-        let owner = u32::from_le_bytes(buf[offset + 8..offset + 12].try_into().unwrap_or([0; 4]));
-        if owner == pid {
-            return true;
-        }
-    }
-    false
-}
-
-#[cfg(windows)]
 fn wchar_to_string(buf: &[u16]) -> String {
     let end = buf.iter().position(|ch| *ch == 0).unwrap_or(buf.len());
     String::from_utf16_lossy(&buf[..end])
@@ -246,5 +247,23 @@ extern "system" {
 #[link(name = "iphlpapi")]
 extern "system" {
     fn GetExtendedTcpTable(table: *mut std::ffi::c_void, size: *mut u32, order: i32, family: u32, class: u32, reserved: u32) -> u32;
-    fn GetExtendedUdpTable(table: *mut std::ffi::c_void, size: *mut u32, order: i32, family: u32, class: u32, reserved: u32) -> u32;
+}
+
+#[cfg(test)]
+mod tests {
+    use super::{game_endpoint, public_v4, roblox_game_net};
+    use std::net::Ipv4Addr;
+
+    #[test]
+    fn rejects_private_tun_and_web_ports() {
+        assert!(!public_v4(Ipv4Addr::new(10, 0, 0, 1)));
+        assert!(!public_v4(Ipv4Addr::new(192, 168, 1, 1)));
+        assert!(!public_v4(Ipv4Addr::new(198, 18, 0, 1)));
+        assert!(!public_v4(Ipv4Addr::new(169, 254, 1, 1)));
+        assert!(!game_endpoint(Ipv4Addr::new(128, 116, 1, 2), 443));
+        assert!(game_endpoint(Ipv4Addr::new(128, 116, 1, 2), 53640));
+        assert!(roblox_game_net(Ipv4Addr::new(128, 116, 50, 1)));
+        assert!(roblox_game_net(Ipv4Addr::new(209, 206, 40, 1)));
+        assert!(roblox_game_net(Ipv4Addr::new(162, 223, 20, 1)));
+    }
 }

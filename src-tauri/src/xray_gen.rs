@@ -38,14 +38,21 @@ pub fn build_xray_config(server: &ServerNode, settings: &Settings) -> Result<Xra
     if settings.mode == "tun" {
         inbounds.push(tun_inbound());
     }
-    let proxy = proxy_outbound(server)?;
+    let mut proxy = proxy_outbound(server)?;
+    let mut direct = json!({ "tag": "direct", "protocol": "freedom", "settings": {} });
+    if settings.mode == "tun" {
+        if let Some(iface) = crate::netiface::physical_adapter() {
+            bind_interface(&mut proxy, &iface);
+            bind_interface(&mut direct, &iface);
+        }
+    }
     Ok(XrayPlan {
         config: json!({
             "log": { "loglevel": "warning" },
             "inbounds": inbounds,
             "outbounds": [
                 proxy,
-                { "tag": "direct", "protocol": "freedom", "settings": {} },
+                direct,
                 { "tag": "block", "protocol": "blackhole", "settings": {} }
             ],
             "routing": {
@@ -192,6 +199,16 @@ fn xray_domain(token: &str) -> String {
         format!("regexp:.*\\.{}$", suffix.replace('.', "\\."))
     } else {
         format!("domain:{token}")
+    }
+}
+
+fn bind_interface(outbound: &mut Value, iface: &str) {
+    let Some(object) = outbound.as_object_mut() else {
+        return;
+    };
+    let stream = object.entry("streamSettings").or_insert_with(|| json!({}));
+    if let Some(stream) = stream.as_object_mut() {
+        stream.insert("sockopt".into(), json!({ "interface": iface }));
     }
 }
 
@@ -376,5 +393,11 @@ mod tests {
         let tun = plan.config["inbounds"].as_array().unwrap().iter().find(|item| item["protocol"] == "tun").unwrap();
         assert_eq!(tun["settings"]["name"], "FluxTunXray");
         assert_eq!(tun["settings"]["mtu"], 1400);
+        if let Some(iface) = crate::netiface::physical_adapter() {
+            let proxy = plan.config["outbounds"].as_array().unwrap().iter().find(|item| item["tag"] == "proxy").unwrap();
+            let direct = plan.config["outbounds"].as_array().unwrap().iter().find(|item| item["tag"] == "direct").unwrap();
+            assert_eq!(proxy["streamSettings"]["sockopt"]["interface"], iface);
+            assert_eq!(direct["streamSettings"]["sockopt"]["interface"], iface);
+        }
     }
 }

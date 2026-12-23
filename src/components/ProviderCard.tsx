@@ -21,9 +21,10 @@ export function ProviderLinks({ sub, lang }: { sub: Subscription; lang: Language
 export function SubscriptionSummary({ sub, lang }: { sub: Subscription; lang: Language }) {
   const announce = sub.announce.trim();
   const used = sub.upload + sub.download;
-  const hasQuota = sub.total > 0 || used > 0 || sub.expire > 0;
+  const expired = sub.expire > 0 && sub.expire * 1000 <= Date.now();
+  const hasQuota = !expired && (sub.total > 0 || used > 0 || sub.expire > 0);
   const renewUrl = subscriptionRenewUrl(sub);
-  if (!announce && !hasQuota && !renewUrl) return null;
+  if (!announce && !hasQuota && !renewUrl && !expired) return null;
   const ratio = sub.total > 0 ? Math.min(1, used / sub.total) : 0;
   const warn = ratio > 0.85;
   const expireSoon = sub.expire > 0 && sub.expire * 1000 - Date.now() < 3 * 86_400_000;
@@ -32,7 +33,22 @@ export function SubscriptionSummary({ sub, lang }: { sub: Subscription; lang: La
       {announce ? (
         <p className="sub-announce text-xs text-white/65 mt-1 mb-2 leading-relaxed">{linkify(announce, (url) => void api.openExternal(url))}</p>
       ) : null}
-      {hasQuota || renewUrl ? (
+      {expired ? (
+        <div className="provider-quota">
+          <div className="provider-quota-line">
+            <b>{t(lang, "subscriptionExpired")}</b>
+            {renewUrl ? (
+              <button type="button" className="provider-link" onClick={() => void api.openExternal(renewUrl)}>
+                {t(lang, "renew")}
+              </button>
+            ) : (
+              <button type="button" className="provider-link" disabled>
+                {t(lang, "renew")}
+              </button>
+            )}
+          </div>
+        </div>
+      ) : hasQuota || renewUrl ? (
         <div className="provider-quota">
           <div className="provider-quota-line">
             {hasQuota ? (

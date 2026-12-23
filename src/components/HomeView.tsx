@@ -6,7 +6,7 @@ import { CountryFlag } from "./CountryFlag";
 import { ActivityIcon, AutoRouteIcon, ChevronRight, DownIcon, RefreshCwIcon, UpIcon } from "./Icons";
 import { Sparkline } from "./SpeedChart";
 import { useServerMenu } from "./ServerMenu";
-import { autoServerCaption, autoServerDetail, bestAutoServer, isAutoServerId } from "../lib/autoServer";
+import { autoServerNode, autoServerParts, bestAutoServer, isAutoServerId } from "../lib/autoServer";
 import { displayName, formatDuration, formatPing, formatRate, formatTotal, pingTone } from "../lib/format";
 import { t } from "../lib/i18n";
 import { isSuspended, subscribePresence } from "../lib/presence";
@@ -37,9 +37,13 @@ export function HomeView() {
   const status = state.connection.status;
   const autoSelected = isAutoServerId(state.settings.selectedServerId);
   const autoBest = bestAutoServer(state.servers);
-  const resolvedAuto = (status === "connected" || status === "connecting") && state.connection.serverId
-    ? state.servers.find((item) => item.id === state.connection.serverId && !item.info)
+  const autoLive = autoSelected && (status === "connected" || status === "connecting");
+  const resolvedAuto = autoLive
+    ? autoServerNode(state.servers, state.connection.serverId, true)
     : autoBest;
+  const autoParts = autoSelected
+    ? autoServerParts(state.servers, autoLive ? state.connection.serverId : autoBest?.id, autoLive, lang, state.subscriptions)
+    : null;
   const server = autoSelected
     ? resolvedAuto
     : state.servers.find((item) => item.id === state.settings.selectedServerId && !item.info);
@@ -82,7 +86,7 @@ export function HomeView() {
       if (timer || isSuspended()) return;
       timer = window.setInterval(() => void refreshExit(), 15000);
     };
-    const retries = [1000, 1800, 2600].map((delay) => window.setTimeout(() => void refreshExit(), delay));
+    const retries = [1200].map((delay) => window.setTimeout(() => void refreshExit(), delay));
     if (!isSuspended()) {
       void refreshExit();
     }
@@ -148,26 +152,31 @@ export function HomeView() {
             <span className="flex min-w-0 flex-col">
               {autoSelected ? (
                 <>
-                  <span className="truncate text-sm font-semibold sm:text-base tabular-nums">
-                    {status === "connected" || status === "connecting"
-                      ? autoServerCaption(lang, state.servers, state.connection.serverId, true)
-                      : t(lang, "autoServer")}
-                  </span>
-                  <span
-                    className={`mt-0.5 truncate text-xs font-medium leading-tight tabular-nums ${state.settings.theme === "monochrome" ? "text-neutral-400" : ""}`}
-                    style={
-                      state.settings.theme === "monochrome"
-                        ? undefined
-                        : {
-                            color:
-                              state.settings.theme === "light"
-                                ? "color-mix(in srgb, var(--accent) 78%, #1c2030)"
-                                : "var(--accent)",
-                          }
-                    }
-                  >
-                    {autoServerDetail(state.servers, state.connection.serverId, status === "connected" || status === "connecting") || t(lang, "autoServerHint")}
-                  </span>
+                  <span className="truncate text-sm font-semibold sm:text-base">{t(lang, "autoServer")}</span>
+                  {autoParts ? (
+                    <span
+                      className={`auto-server-meta mt-0.5 text-xs font-medium leading-tight tabular-nums ${state.settings.theme === "monochrome" ? "text-neutral-400" : ""}`}
+                      style={
+                        state.settings.theme === "monochrome"
+                          ? undefined
+                          : {
+                              color:
+                                state.settings.theme === "light"
+                                  ? "color-mix(in srgb, var(--accent) 78%, #1c2030)"
+                                  : "var(--accent)",
+                            }
+                      }
+                    >
+                      <span className="min-w-0 truncate">{autoParts.name}</span>
+                      <span className="shrink-0">·</span>
+                      <span className="min-w-0 truncate">{autoParts.source}</span>
+                      {autoParts.ping ? <span className="shrink-0">({autoParts.ping})</span> : null}
+                    </span>
+                  ) : (
+                    <span className="mt-0.5 truncate text-xs font-medium leading-tight" style={{ color: "var(--muted)" }}>
+                      {t(lang, "autoServerHint")}
+                    </span>
+                  )}
                 </>
               ) : server ? (
                 <>

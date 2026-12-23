@@ -68,7 +68,7 @@ const demo: UiState = {
     coreFound: true,
     activeCoreEngine: "",
   },
-  appVersion: "1.3.2",
+  appVersion: "1.3.3",
 };
 
 let mock = structuredClone(demo);

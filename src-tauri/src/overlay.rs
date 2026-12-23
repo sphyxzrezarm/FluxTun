@@ -63,6 +63,8 @@ struct VpnTelemetry {
     country_code: String,
     language: String,
     hotkey_locked: bool,
+    auto_select: bool,
+    auto_caption: String,
 }
 
 pub fn start(app: AppHandle) {
@@ -325,8 +327,23 @@ fn virtual_key(token: &str) -> Option<u32> {
 
 fn telemetry(app: &AppHandle) -> VpnTelemetry {
     let state = app.state::<AppState>();
-    let session = commands::lock(&state.inner);
-    let connected = session.core.status == "connected";
+    let (connected, language, hotkey_locked, auto_select, auto_caption) = {
+        let session = commands::lock(&state.inner);
+        let connected = session.core.status == "connected";
+        let auto_select = session.store.auto_selected();
+        let auto_caption = if auto_select {
+            auto_caption(&session, connected)
+        } else {
+            String::new()
+        };
+        (
+            connected,
+            session.store.db.settings.language.clone(),
+            session.store.db.settings.hotkey_locked,
+            auto_select,
+            auto_caption,
+        )
+    };
     let (upload, download) = if connected { core::last_speed() } else { (0, 0) };
     let exit = EXIT.lock().ok();
     VpnTelemetry {
@@ -335,14 +352,67 @@ fn telemetry(app: &AppHandle) -> VpnTelemetry {
         upload_speed: upload,
         external_ip: exit.as_ref().map(|item| item.ip.clone()).unwrap_or_default(),
         country_code: exit.as_ref().map(|item| item.code.clone()).unwrap_or_default(),
-        language: session.store.db.settings.language.clone(),
-        hotkey_locked: session.store.db.settings.hotkey_locked,
+        language,
+        hotkey_locked,
+        auto_select,
+        auto_caption,
+    }
+}
+
+fn auto_caption(session: &crate::commands::Session, connected: bool) -> String {
+    let lang = session.store.lang();
+    let node = if connected {
+        session
+            .core
+            .server_id
+            .as_deref()
+            .and_then(|id| session.store.db.servers.iter().find(|server| server.id == id))
+    } else {
+        None
+    }
+    .or_else(|| crate::models::best_auto_node(&session.store.db.servers, None));
+    let Some(node) = node else {
+        return String::new();
+    };
+    let source = if let Some(subscription_id) = node.subscription_id.as_deref() {
+        session
+            .store
+            .db
+            .subscriptions
+            .iter()
+            .find(|item| item.id == subscription_id)
+            .map(|item| item.name.trim().to_string())
+            .filter(|name| !name.is_empty())
+            .unwrap_or_else(|| if lang == "en" { "Subscription".into() } else { "Подписка".into() })
+    } else if lang == "en" {
+        "Manual".into()
+    } else {
+        "Свои серверы".into()
+    };
+    let name = display_server_name(&node.name);
+    match node.ping_ms.filter(|ping| *ping > 0) {
+        Some(ping) => format!("{name} · {source} ({ping} ms)"),
+        None => format!("{name} · {source}"),
+    }
+}
+
+fn display_server_name(name: &str) -> String {
+    let cleaned: String = name
+        .chars()
+        .filter(|ch| !('\u{1F1E6}'..='\u{1F1FF}').contains(ch))
+        .collect::<String>()
+        .split_whitespace()
+        .collect::<Vec<_>>()
+        .join(" ");
+    if cleaned.is_empty() {
+        name.trim().to_string()
+    } else {
+        cleaned
     }
 }
 
 struct TunnelPorts {
     connected: bool,
-    http_port: u16,
     socks_port: u16,
 }
 
@@ -361,7 +431,6 @@ fn tunnel_ports(app: &AppHandle) -> TunnelPorts {
     };
     TunnelPorts {
         connected: session.core.status == "connected",
-        http_port,
         socks_port,
     }
 }
@@ -423,13 +492,13 @@ pub async fn probe_exit(app: &AppHandle) -> Option<PublicExit> {
 
 fn lookup_loop(app: AppHandle, generation: u64, delay: bool) {
     if delay {
-        thread::sleep(Duration::from_millis(1000));
+        thread::sleep(Duration::from_millis(1200));
     }
     if !same_generation(generation) {
         release_lookup(generation);
         return;
     }
-    let waits: &[u64] = if delay { &[0, 800, 800] } else { &[0, 800] };
+    let waits: &[u64] = &[0, 800, 800];
     for (index, wait) in waits.iter().copied().enumerate() {
         if index > 0 {
             thread::sleep(Duration::from_millis(wait));
@@ -517,23 +586,16 @@ fn refresh_exit(app: &AppHandle) {
 }
 
 async fn probe_tunnel(ports: &TunnelPorts) -> Option<PublicExit> {
-    if !ports.connected {
+    if !ports.connected || ports.socks_port == 0 {
         return None;
     }
-    let socks = proxy_client(&format!("socks5h://127.0.0.1:{}", ports.socks_port), ports.socks_port != 0);
-    let http = proxy_client(&format!("http://127.0.0.1:{}", ports.http_port), ports.http_port != 0);
+    let socks = proxy_client(&format!("socks5h://127.0.0.1:{}", ports.socks_port), true);
     for url in ["https://ipwho.is/", "https://ipinfo.io/json"] {
         if let Some(hit) = ask_json(socks.as_ref(), url).await {
             return Some(hit);
         }
-        if let Some(hit) = ask_json(http.as_ref(), url).await {
-            return Some(hit);
-        }
     }
-    if let Some(hit) = ask_trace(socks.as_ref()).await {
-        return Some(hit);
-    }
-    ask_trace(http.as_ref()).await
+    ask_trace(socks.as_ref()).await
 }
 
 fn proxy_client(proxy_url: &str, enabled: bool) -> Option<reqwest::Client> {

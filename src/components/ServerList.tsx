@@ -7,7 +7,7 @@ import { ActivityIcon, AutoRouteIcon, RefreshCwIcon } from "./Icons";
 import { ProviderCard, ProviderLinks, SubscriptionSummary } from "./ProviderCard";
 import { useServerMenu } from "./ServerMenu";
 import { api } from "../lib/api";
-import { AUTO_SERVER_ID, autoServerAvailable, autoServerDetail, bestAutoServer, isAutoServerId } from "../lib/autoServer";
+import { AUTO_SERVER_ID, autoServerAvailable, autoServerNode, autoServerParts, bestAutoServer, isAutoServerId } from "../lib/autoServer";
 import { displayName, formatPing, pingTone } from "../lib/format";
 import { PingSparkline } from "./PingSparkline";
 import { t } from "../lib/i18n";
@@ -80,8 +80,14 @@ export function ServerList() {
   const showAuto = autoServerAvailable(state.subscriptions, state.servers);
   const autoNeedle = needle;
   const autoVisible = showAuto && (!autoNeedle || `${t(lang, "autoServer")} ${t(lang, "autoServerHint")}`.toLowerCase().includes(autoNeedle));
-  const autoBest = bestAutoServer(state.servers);
   const autoSelected = isAutoServerId(state.settings.selectedServerId);
+  const autoLive = autoSelected && (state.connection.status === "connected" || state.connection.status === "connecting");
+  const autoBest = autoLive
+    ? autoServerNode(state.servers, state.connection.serverId, true)
+    : bestAutoServer(state.servers);
+  const autoParts = autoBest
+    ? autoServerParts(state.servers, autoBest.id, autoLive, lang, state.subscriptions)
+    : null;
   async function refreshAll() {
     if (syncing) return;
     if (state.subscriptions.length === 0) {
@@ -138,13 +144,18 @@ export function ServerList() {
             </span>
             <span className="min-w-0 flex-1">
               <span className="block truncate text-[14px] font-semibold leading-[1.35] tracking-[-0.01em]">{t(lang, "autoServer")}</span>
-              <span className="block truncate text-[12.5px] leading-[1.35] tracking-[-0.005em] tabular-nums" style={{ color: "var(--muted)" }}>
-                {autoSelected && (state.connection.status === "connected" || state.connection.status === "connecting")
-                  ? autoServerDetail(state.servers, state.connection.serverId, true) || t(lang, "autoServerHint")
-                  : autoBest
-                    ? autoServerDetail(state.servers, autoBest.id, false)
-                    : t(lang, "autoServerHint")}
-              </span>
+              {autoParts ? (
+                <span className="auto-server-meta tabular-nums" style={{ color: "var(--muted)" }}>
+                  <span className="min-w-0 truncate">{autoParts.name}</span>
+                  <span className="shrink-0">·</span>
+                  <span className="min-w-0 truncate">{autoParts.source}</span>
+                  {autoParts.ping ? <span className="shrink-0">({autoParts.ping})</span> : null}
+                </span>
+              ) : (
+                <span className="block truncate text-[12.5px] leading-[1.35] tracking-[-0.005em]" style={{ color: "var(--muted)" }}>
+                  {t(lang, "autoServerHint")}
+                </span>
+              )}
             </span>
             {autoBest ? (
               <span className={`ping ${pingTone(autoBest.pingMs)}`}>{formatPing(autoBest.pingMs)}</span>
@@ -281,70 +292,72 @@ function Group({
       ))}
     </GroupedCard>
   );
-  return (
-    <section className="space-y-2">
-      <div className="group-title">
-        {accordion ? (
-          <button
-            type="button"
-            className="group-title-toggle"
-            aria-expanded={!isCollapsed}
-            onClick={onToggleCollapse}
-          >
-            <ChevronDown className={`group-chevron${isCollapsed ? " group-chevron-collapsed" : ""}`} aria-hidden />
-            <span className="min-w-0 truncate">{title}{meta ? ` · ${meta}` : ""}</span>
-            <span className="sub-count-badge">{servers.filter((server) => !server.isDivider).length}</span>
-          </button>
-        ) : (
-          <span className="truncate">{title}{meta ? ` · ${meta}` : ""}</span>
-        )}
-        <span className="group-actions">
-          {subscription && lang ? <ProviderLinks sub={subscription} lang={lang} /> : null}
-          {onPingGroup ? (
-            <span className="icon-tip">
-              <button
-                type="button"
-                className="icon-btn"
-                disabled={pingGroupBusy}
-                aria-label={pingGroupLabel}
-                onClick={(event) => {
-                  event.stopPropagation();
-                  onPingGroup();
-                }}
-              >
-                <ActivityIcon className={pingGroupBusy ? "icon-busy" : ""} width={15} height={15} />
-              </button>
-              <span className="bubble" role="tooltip">{pingGroupLabel}</span>
-            </span>
-          ) : null}
-          {onRefresh ? (
+  const head = (
+    <div className="group-title">
+      {accordion ? (
+        <button
+          type="button"
+          className="group-title-toggle"
+          aria-expanded={!isCollapsed}
+          onClick={onToggleCollapse}
+        >
+          <ChevronDown className={`group-chevron${isCollapsed ? " group-chevron-collapsed" : ""}`} aria-hidden />
+          <span className="min-w-0 truncate">{title}{meta ? ` · ${meta}` : ""}</span>
+          <span className="sub-count-badge">{servers.filter((server) => !server.isDivider).length}</span>
+        </button>
+      ) : (
+        <span className="truncate">{title}{meta ? ` · ${meta}` : ""}</span>
+      )}
+      <span className="group-actions">
+        {subscription && lang ? <ProviderLinks sub={subscription} lang={lang} /> : null}
+        {onPingGroup ? (
+          <span className="icon-tip">
             <button
               type="button"
               className="icon-btn"
+              disabled={pingGroupBusy}
+              aria-label={pingGroupLabel}
               onClick={(event) => {
                 event.stopPropagation();
-                onRefresh();
+                onPingGroup();
               }}
             >
-              {refreshLabel}
+              <ActivityIcon className={pingGroupBusy ? "icon-busy" : ""} width={15} height={15} />
             </button>
-          ) : null}
-          {onDeleteGroup ? (
-            <button
-              type="button"
-              className="icon-btn danger"
-              onClick={(event) => {
-                event.stopPropagation();
-                onDeleteGroup();
-              }}
-            >
-              {deleteLabel}
-            </button>
-          ) : null}
-        </span>
-      </div>
+            <span className="bubble" role="tooltip">{pingGroupLabel}</span>
+          </span>
+        ) : null}
+        {onRefresh ? (
+          <button
+            type="button"
+            className="icon-btn"
+            onClick={(event) => {
+              event.stopPropagation();
+              onRefresh();
+            }}
+          >
+            {refreshLabel}
+          </button>
+        ) : null}
+        {onDeleteGroup ? (
+          <button
+            type="button"
+            className="icon-btn danger"
+            onClick={(event) => {
+              event.stopPropagation();
+              onDeleteGroup();
+            }}
+          >
+            {deleteLabel}
+          </button>
+        ) : null}
+      </span>
+    </div>
+  );
+  const body = (
+    <>
       {subscription && lang ? <SubscriptionSummary sub={subscription} lang={lang} /> : null}
-      {subscription && lang ? <ProviderCard sub={subscription} lang={lang} /> : null}
+      {subscription && lang && !isCollapsed ? <ProviderCard sub={subscription} lang={lang} /> : null}
       {accordion ? (
         <AnimatePresence initial={false}>
           {!isCollapsed ? (
@@ -363,6 +376,20 @@ function Group({
       ) : (
         rows
       )}
+    </>
+  );
+  if (accordion) {
+    return (
+      <section className={`sub-accordion glass${isCollapsed ? " collapsed" : ""}`}>
+        {head}
+        {body}
+      </section>
+    );
+  }
+  return (
+    <section className="space-y-2">
+      {head}
+      {body}
     </section>
   );
 }

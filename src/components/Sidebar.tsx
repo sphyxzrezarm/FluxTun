@@ -42,7 +42,7 @@ export function Sidebar() {
         <span className={connected ? "side-status-dot on" : "side-status-dot"} aria-hidden />
         <span className="min-w-0 truncate text-[12.5px] font-medium" style={{ fontVariantNumeric: "tabular-nums" }}>{statusText}</span>
       </div>
-      <nav className="side-nav side-nav-top no-scrollbar overflow-y-auto min-h-0">
+      <nav className="side-nav side-nav-top no-scrollbar overflow-hidden min-h-0">
         <div className="px-1 pb-1.5 text-[11px] font-semibold uppercase tracking-[0.02em]" style={{ color: "var(--muted)", opacity: 0.7 }}>
           {lang === "ru" ? "Меню" : "Menu"}
         </div>
@@ -76,16 +76,19 @@ export function Sidebar() {
           <Coffee className="h-4 w-4 shrink-0" strokeWidth={1.8} />
           <span className="min-w-0 truncate">{t(lang, "supportProject")}</span>
         </button>
-        <button
-          type="button"
-          className="telegram-link glass-pill"
-          onClick={() => void api.openExternal("https://t.me/sphyx_dev")}
-        >
-          <TelegramIcon width={15} height={15} />
-          <span className="min-w-0 truncate">{t(lang, "telegramDev")}</span>
-        </button>
       </div>
-      <div className="side-version tabular-nums px-1 text-[11px] mt-auto pt-3" style={{ color: "var(--muted)" }} title={`FluxTun ${formatAppVersion(state.appVersion, isBeta)}`}>
+      <div className="side-version tabular-nums" title={`FluxTun ${formatAppVersion(state.appVersion, isBeta)}`}>
+        <span className="icon-tip">
+          <button
+            type="button"
+            className="telegram-icon-btn"
+            aria-label={t(lang, "telegramDev")}
+            onClick={() => void api.openExternal("https://t.me/sphyx_dev")}
+          >
+            <TelegramIcon width={13} height={13} />
+          </button>
+          <span className="bubble" role="tooltip">{t(lang, "telegramDev")}</span>
+        </span>
         <AppVersion version={state.appVersion} isBeta={isBeta} />
       </div>
     </aside>

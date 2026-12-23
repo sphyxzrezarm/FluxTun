@@ -19,6 +19,8 @@ type VpnTelemetry = {
   countryCode: string;
   language: string;
   hotkeyLocked: boolean;
+  autoSelect: boolean;
+  autoCaption: string;
 };
 
 const pillEase = [0.22, 1, 0.36, 1] as const;
@@ -75,6 +77,8 @@ export function OverlayPill() {
     countryCode: "",
     language: "ru",
     hotkeyLocked: false,
+    autoSelect: false,
+    autoCaption: "",
   });
   const [isHovered, setIsHovered] = useState(false);
   const [busy, setBusy] = useState(false);
@@ -210,7 +214,7 @@ export function OverlayPill() {
   );
 
   useEffect(() => {
-    if (!gameHud || !data.connected) {
+    if (!gameHud) {
       setQuality(null);
       setGame(null);
       return;
@@ -240,7 +244,7 @@ export function OverlayPill() {
       stop = true;
       window.clearTimeout(timer);
     };
-  }, [gameHud, data.connected]);
+  }, [gameHud]);
 
   function openActions() {
     if (hoverTimer.current !== null) {
@@ -290,11 +294,11 @@ export function OverlayPill() {
   }
 
   const ip = data.connected ? data.externalIp.trim() || t(lang, "exitUnknown") : t(lang, "overlayLocalIp");
-  const sample = data.connected ? quality : null;
+  const sample = quality;
   const noAnswer = !sample || sample.pingMs == null;
   const pingText = noAnswer ? "—" : `${sample.pingMs}ms`;
   const jitterText = noAnswer ? "—" : `${sample.jitterMs}ms`;
-  const lossText = !data.connected || !sample || sample.pingMs == null ? "100%" : `${sample.packetLoss}%`;
+  const lossText = !sample || sample.pingMs == null ? "—" : `${sample.packetLoss}%`;
   const gamePingText = !game || game.pingMs == null ? "—" : `${game.pingMs}ms`;
   const jitterHot = Boolean(sample && sample.pingMs != null && sample.jitterMs > 25);
   const lossHot = Boolean(sample && sample.packetLoss > 0);
@@ -391,6 +395,11 @@ export function OverlayPill() {
                 <CountryFlag code={data.connected ? data.countryCode : ""} compact />
                 <span className={`shrink-0 tabular-nums ${ipClass}`}>{ip}</span>
               </span>
+              {data.connected && data.autoSelect && data.autoCaption ? (
+                <span className={`ml-2 min-w-0 max-w-[220px] truncate tabular-nums ${topMuted}`} title={data.autoCaption}>
+                  {data.autoCaption}
+                </span>
+              ) : null}
             </div>
             <div className="col-start-1 row-start-1 flex items-center gap-2" style={{ ...revealStyle(gameHud), ...gameHudStyle }}>
               {game ? (

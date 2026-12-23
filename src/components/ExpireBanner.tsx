@@ -2,6 +2,7 @@ import { useEffect, useState } from "react";
 import { X } from "lucide-react";
 import { api } from "../lib/api";
 import { t } from "../lib/i18n";
+import { isSuspended, subscribePresence } from "../lib/presence";
 import { useApp } from "../store/useApp";
 import type { Language, Subscription } from "../types";
 
@@ -14,8 +15,26 @@ export function ExpireBanner() {
   const [hidden, setHidden] = useState(false);
 
   useEffect(() => {
-    const timer = window.setInterval(() => setNow(Date.now()), 30_000);
-    return () => window.clearInterval(timer);
+    let timer = 0;
+    const stop = () => {
+      if (!timer) return;
+      window.clearInterval(timer);
+      timer = 0;
+    };
+    const start = () => {
+      if (timer || isSuspended()) return;
+      setNow(Date.now());
+      timer = window.setInterval(() => setNow(Date.now()), 30_000);
+    };
+    start();
+    const unsub = subscribePresence((hidden) => {
+      if (hidden) stop();
+      else start();
+    });
+    return () => {
+      stop();
+      unsub();
+    };
   }, []);
 
   const alerts = subscriptions

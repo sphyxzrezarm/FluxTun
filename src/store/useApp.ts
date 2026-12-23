@@ -14,8 +14,8 @@ interface Toast {
 }
 
 const SUBSCRIPTION_STORAGE_KEY = "fluxtun.subscriptionAutoUpdate";
-const LOG_LIMIT = 150;
-const SAMPLE_LIMIT = 48;
+const LOG_LIMIT = 100;
+const SAMPLE_LIMIT = 60;
 const PING_HISTORY = 7;
 let visibleRefresh = false;
 
@@ -78,7 +78,7 @@ const initial: UiState = {
     coreFound: false,
     activeCoreEngine: "",
   },
-  appVersion: "1.3.2",
+  appVersion: "1.3.3",
 };
 
 interface AppStore {

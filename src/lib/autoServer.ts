@@ -31,28 +31,61 @@ export function autoServerNode(
   return (connected && activeId ? servers.find((server) => server.id === activeId) : null) ?? bestAutoServer(servers);
 }
 
+export function autoServerSource(
+  lang: Language,
+  node: ServerView | null,
+  subscriptions: Subscription[],
+): string {
+  if (!node) return "";
+  if (node.subscriptionId) {
+    const name = subscriptions.find((item) => item.id === node.subscriptionId)?.name.trim();
+    if (name) return name;
+    return lang === "en" ? "Subscription" : "Подписка";
+  }
+  return lang === "en" ? "Manual" : "Свои серверы";
+}
+
 export function autoServerCaption(
   lang: Language,
   servers: ServerView[],
   activeId: string | null | undefined,
   connected: boolean,
+  subscriptions: Subscription[] = [],
 ): string {
   const node = autoServerNode(servers, activeId, connected);
   const title = lang === "en" ? "Auto Server" : "Автовыбор";
   if (!node) return title;
-  const ping = node.pingMs != null && node.pingMs > 0 ? ` (${formatPing(node.pingMs)})` : "";
-  return `${title} · ${displayName(node.name)}${ping}`;
+  return `${title} · ${autoServerDetail(servers, activeId, connected, lang, subscriptions)}`;
 }
 
 export function autoServerDetail(
   servers: ServerView[],
   activeId: string | null | undefined,
   connected: boolean,
+  lang: Language = "ru",
+  subscriptions: Subscription[] = [],
 ): string {
   const node = autoServerNode(servers, activeId, connected);
   if (!node) return "";
+  const source = autoServerSource(lang, node, subscriptions);
   const ping = node.pingMs != null && node.pingMs > 0 ? ` (${formatPing(node.pingMs)})` : "";
-  return `${displayName(node.name)}${ping}`;
+  return `${displayName(node.name)} · ${source}${ping}`;
+}
+
+export function autoServerParts(
+  servers: ServerView[],
+  activeId: string | null | undefined,
+  connected: boolean,
+  lang: Language,
+  subscriptions: Subscription[],
+): { name: string; source: string; ping: string } | null {
+  const node = autoServerNode(servers, activeId, connected);
+  if (!node) return null;
+  return {
+    name: displayName(node.name),
+    source: autoServerSource(lang, node, subscriptions),
+    ping: node.pingMs != null && node.pingMs > 0 ? formatPing(node.pingMs) : "",
+  };
 }
 
 function isAutoStub(server: ServerView): boolean {

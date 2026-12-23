@@ -141,8 +141,10 @@ fn hooks(app: &AppHandle) -> Hooks {
             }
             session.core.mark_connected(server_id);
             drop(session);
+            crate::ping::reset_tunnel_ping();
             emit_state(&ready_app);
             crate::overlay::schedule_exit_lookup(ready_app.clone());
+            spawn_active_ping(ready_app.clone());
             Ok(())
         }),
     }
@@ -329,6 +331,7 @@ pub async fn connect(app: AppHandle) -> Result<UiState, String> {
         }
     };
     crate::overlay::invalidate_exit(&app);
+    crate::ping::reset_tunnel_ping();
     emit_state(&app);
     wait_for_launch(&app, rx).await
 }
@@ -342,6 +345,7 @@ fn disconnect(app: AppHandle) -> Result<UiState, String> {
     core::kill_orphan_cores();
     let _ = system_proxy::force_off();
     crate::overlay::invalidate_exit(&app);
+    crate::ping::reset_tunnel_ping();
     emit_state(&app);
     Ok(snapshot(&app))
 }
@@ -741,12 +745,26 @@ fn ping_slots() -> &'static std::sync::Arc<tokio::sync::Semaphore> {
 }
 
 async fn measure_delay(app: &AppHandle, server: &crate::models::ServerNode, method: Option<String>, _test_url: Option<String>) -> i64 {
-    let method = {
+    let (method, tunnel_port) = {
         let state = app.state::<AppState>();
         let session = lock(&state.inner);
         let chosen = method.unwrap_or_else(|| session.store.db.settings.ping_method.clone());
-        if chosen == "icmp" { "icmp".to_string() } else { "tcp".to_string() }
+        let method = if chosen == "icmp" { "icmp".to_string() } else { "tcp".to_string() };
+        let active = session.core.status == "connected" && session.core.server_id.as_deref() == Some(server.id.as_str());
+        let port = if session.core.socks_port != 0 {
+            session.core.socks_port
+        } else {
+            session.core.listen_port
+        };
+        (method, if active { port } else { 0 })
     };
+    if tunnel_port != 0 {
+        let task = tokio::task::spawn_blocking(move || crate::ping::tunnel_ping_ms(tunnel_port));
+        return match tokio::time::timeout(Duration::from_millis(4000), task).await {
+            Ok(Ok(Some(ms))) if ms > 0 => ms as i64,
+            _ => 0,
+        };
+    }
     let server = server.clone();
     let Ok(permit) = ping_slots().clone().acquire_owned().await else {
         return 0;
@@ -773,10 +791,8 @@ async fn get_channel_quality(app: AppHandle) -> crate::ping::ChannelQuality {
         };
         (session.core.status == "connected", port)
     };
-    if !connected {
-        return crate::ping::ChannelQuality { ping_ms: None, jitter_ms: 0, packet_loss: 100 };
-    }
-    match tokio::task::spawn_blocking(move || crate::ping::channel_quality_via(port)).await {
+    let probe_port = if connected { port } else { 0 };
+    match tokio::task::spawn_blocking(move || crate::ping::channel_quality_via(probe_port)).await {
         Ok(quality) => quality,
         Err(_) => crate::ping::ChannelQuality { ping_ms: None, jitter_ms: 0, packet_loss: 100 },
     }
@@ -785,6 +801,62 @@ async fn get_channel_quality(app: AppHandle) -> crate::ping::ChannelQuality {
 #[tauri::command]
 async fn get_game_hud() -> Option<crate::game::GameHud> {
     tokio::task::spawn_blocking(crate::game::hud).await.ok().flatten()
+}
+
+static ACTIVE_PING_GEN: std::sync::atomic::AtomicU64 = std::sync::atomic::AtomicU64::new(0);
+
+fn spawn_active_ping(app: AppHandle) {
+    let generation = ACTIVE_PING_GEN.fetch_add(1, Ordering::AcqRel).wrapping_add(1);
+    tauri::async_runtime::spawn(async move {
+        loop {
+            tokio::time::sleep(Duration::from_secs(5)).await;
+            if ACTIVE_PING_GEN.load(Ordering::Acquire) != generation {
+                return;
+            }
+            let snapshot = {
+                let state = app.state::<AppState>();
+                let session = lock(&state.inner);
+                if session.core.status != "connected" {
+                    return;
+                }
+                (
+                    session.core.server_id.clone().unwrap_or_default(),
+                    if session.core.socks_port != 0 {
+                        session.core.socks_port
+                    } else {
+                        session.core.listen_port
+                    },
+                )
+            };
+            if snapshot.0.is_empty() || snapshot.1 == 0 {
+                return;
+            }
+            let port = snapshot.1;
+            let measured = tokio::task::spawn_blocking(move || crate::ping::tunnel_ping_ms(port))
+                .await
+                .ok()
+                .flatten();
+            let Some(ms) = measured.filter(|value| *value > 0) else {
+                continue;
+            };
+            {
+                let state = app.state::<AppState>();
+                let mut session = lock(&state.inner);
+                if session.core.status != "connected" || session.core.server_id.as_deref() != Some(snapshot.0.as_str()) {
+                    return;
+                }
+                session.store.apply_pings(&[(snapshot.0.clone(), ms as i64)]);
+            }
+            crate::window_state::emit_main(
+                &app,
+                "server-ping-updated",
+                PingResult {
+                    server_id: snapshot.0,
+                    ping_ms: ms as i64,
+                },
+            );
+        }
+    });
 }
 
 #[tauri::command]
@@ -1126,7 +1198,7 @@ async fn install_update(app: AppHandle, url: String) -> Result<(), String> {
     let mut file = std::fs::File::create(&partial).map_err(|error| error.to_string())?;
     let mut downloaded = 0u64;
     let mut reported = 0u64;
-    let _ = app.emit("update-progress", UpdateProgress { downloaded, total });
+    crate::window_state::emit_main(&app, "update-progress", UpdateProgress { downloaded, total });
     {
         use std::io::Write;
         while let Some(chunk) = response.chunk().await.map_err(|error| error.to_string())? {
@@ -1139,7 +1211,7 @@ async fn install_update(app: AppHandle, url: String) -> Result<(), String> {
             file.write_all(&chunk).map_err(|error| error.to_string())?;
             if downloaded - reported >= 512 * 1024 || (total > 0 && downloaded == total) {
                 reported = downloaded;
-                let _ = app.emit("update-progress", UpdateProgress { downloaded, total });
+                crate::window_state::emit_main(&app, "update-progress", UpdateProgress { downloaded, total });
             }
         }
         file.flush().map_err(|error| error.to_string())?;
@@ -1435,7 +1507,7 @@ pub fn spawn_subscription_refresh(app: AppHandle) {
                         Ok(notice) => {
                             next_due.insert(item.id, now.saturating_add(REFRESH_INTERVAL_SECS));
                             if let Some(text) = notice {
-                                let _ = app.emit("subscription-notice", text);
+                                crate::window_state::emit_main(&app, "subscription-notice", text);
                             }
                         }
                         Err(_) => {

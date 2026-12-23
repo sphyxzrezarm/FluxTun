@@ -29,7 +29,7 @@ pub fn note_speed(up: u64, down: u64) {
 pub fn last_speed() -> (u64, u64) {
     (SPEED_UP.load(Ordering::Relaxed), SPEED_DOWN.load(Ordering::Relaxed))
 }
-const MAX_LOGS: usize = 150;
+const MAX_LOGS: usize = 100;
 
 pub struct Hooks {
     pub on_log: Arc<dyn Fn(String) + Send + Sync>,
@@ -121,6 +121,7 @@ impl Core {
         self.socks_port = 0;
         self.engine.clear();
         note_speed(0, 0);
+        crate::power::keep_awake(false);
         let _ = crate::system_proxy::disable();
         kill_orphan_cores();
     }
@@ -142,6 +143,7 @@ impl Core {
         self.status = "error".into();
         self.connected_at = None;
         self.error = Some(message);
+        crate::power::keep_awake(false);
     }
 
     pub fn spawn(
@@ -204,6 +206,8 @@ impl Core {
         self.pid = Some(pid);
         ACTIVE_PID.store(pid, Ordering::Relaxed);
         ACTIVE_XRAY.store(engine == "xray", Ordering::Relaxed);
+        crate::power::protect_pid(pid);
+        crate::power::keep_awake(true);
         self.job = assign_kill_on_close(pid);
         self.status = "connecting".into();
         self.error = None;

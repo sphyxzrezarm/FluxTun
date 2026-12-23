@@ -72,9 +72,26 @@ fn is_loopback(addr: SocketAddr) -> bool {
     }
 }
 
+pub fn icmp_echo(ip: std::net::Ipv4Addr) -> Option<u32> {
+    #[cfg(windows)]
+    {
+        icmp_send_echo(ip)
+    }
+    #[cfg(not(windows))]
+    {
+        let _ = ip;
+        None
+    }
+}
+
 pub fn icmp_ping(host: &str) -> Option<u32> {
     if host.is_empty() {
         return None;
+    }
+    if let Ok(ip) = host.parse::<std::net::Ipv4Addr>() {
+        if let Some(ms) = icmp_echo(ip) {
+            return Some(ms);
+        }
     }
     let mut command = Command::new("ping");
     command
@@ -164,8 +181,41 @@ async fn http_via_proxy(port: u16, test_url: &str) -> Option<u32> {
     Some(start.elapsed().as_millis().min(60_000) as u32)
 }
 
-const CHANNEL_ATTEMPTS: u32 = 5;
+const CHANNEL_ATTEMPTS: u32 = 3;
 const CHANNEL_TIMEOUT: Duration = Duration::from_millis(1500);
+const WARM_HISTORY: usize = 3;
+
+struct WarmSocks {
+    port: u16,
+    stream: TcpStream,
+}
+
+static WARM: std::sync::Mutex<Option<WarmSocks>> = std::sync::Mutex::new(None);
+static WARM_SAMPLES: std::sync::Mutex<Vec<u32>> = std::sync::Mutex::new(Vec::new());
+
+pub fn tunnel_ping_ms(proxy_port: u16) -> Option<u32> {
+    if proxy_port == 0 {
+        return None;
+    }
+    let sample = warm_generate_204(proxy_port)?;
+    let mut history = WARM_SAMPLES.lock().unwrap_or_else(|error| error.into_inner());
+    history.push(sample);
+    if history.len() > WARM_HISTORY {
+        let extra = history.len() - WARM_HISTORY;
+        history.drain(0..extra);
+    }
+    let sum: u32 = history.iter().copied().sum();
+    Some((sum / history.len() as u32).max(1))
+}
+
+pub fn reset_tunnel_ping() {
+    if let Ok(mut warm) = WARM.lock() {
+        *warm = None;
+    }
+    if let Ok(mut history) = WARM_SAMPLES.lock() {
+        history.clear();
+    }
+}
 
 #[derive(Debug, Clone, serde::Serialize)]
 #[serde(rename_all = "camelCase")]
@@ -193,18 +243,47 @@ pub fn channel_quality_via(proxy_port: u16) -> ChannelQuality {
 
 fn channel_sample(proxy_port: u16) -> Option<u32> {
     if proxy_port != 0 {
-        return socks_http_ping(proxy_port);
+        return tunnel_ping_ms(proxy_port);
     }
-    let addr = SocketAddr::from(([1, 1, 1, 1], 443));
+    direct_channel_sample()
+}
+
+fn direct_channel_sample() -> Option<u32> {
+    let targets = [
+        SocketAddr::from(([1, 1, 1, 1], 443)),
+        SocketAddr::from(([8, 8, 8, 8], 53)),
+    ];
+    for addr in targets {
+        let start = Instant::now();
+        if TcpStream::connect_timeout(&addr, CHANNEL_TIMEOUT).is_ok() {
+            return Some(start.elapsed().as_millis().max(1).min(60_000) as u32);
+        }
+    }
+    None
+}
+
+fn warm_generate_204(port: u16) -> Option<u32> {
+    let mut slot = WARM.lock().unwrap_or_else(|error| error.into_inner());
+    if slot.as_ref().map(|item| item.port != port).unwrap_or(true) {
+        *slot = open_warm_socks(port);
+        let _ = slot.as_mut().and_then(|item| generate_204(&mut item.stream));
+    }
     let start = Instant::now();
-    TcpStream::connect_timeout(&addr, CHANNEL_TIMEOUT).ok()?;
+    let ok = slot.as_mut().and_then(|item| generate_204(&mut item.stream)).is_some();
+    if !ok {
+        *slot = open_warm_socks(port);
+        let retry = slot.as_mut().and_then(|item| generate_204(&mut item.stream));
+        if retry.is_none() {
+            *slot = None;
+            return None;
+        }
+    }
     Some(start.elapsed().as_millis().max(1).min(60_000) as u32)
 }
 
-fn socks_http_ping(port: u16) -> Option<u32> {
+fn open_warm_socks(port: u16) -> Option<WarmSocks> {
     use std::io::{Read, Write};
     let addr = SocketAddr::from(([127, 0, 0, 1], port));
-    let start = Instant::now();
     let mut stream = TcpStream::connect_timeout(&addr, CHANNEL_TIMEOUT).ok()?;
     let _ = stream.set_nodelay(true);
     let _ = stream.set_read_timeout(Some(CHANNEL_TIMEOUT));
@@ -225,10 +304,41 @@ fn socks_http_ping(port: u16) -> Option<u32> {
     if reply[1] != 0x00 {
         return None;
     }
-    stream.write_all(b"GET /generate_204 HTTP/1.1\r\nHost: cp.cloudflare.com\r\nConnection: close\r\n\r\n").ok()?;
-    let mut buf = [0u8; 64];
-    let _ = stream.read(&mut buf);
-    Some(start.elapsed().as_millis().max(1).min(60_000) as u32)
+    Some(WarmSocks { port, stream })
+}
+
+fn generate_204(stream: &mut TcpStream) -> Option<()> {
+    use std::io::{Read, Write};
+    stream
+        .write_all(b"GET /generate_204 HTTP/1.1\r\nHost: cp.cloudflare.com\r\nConnection: keep-alive\r\n\r\n")
+        .ok()?;
+    let mut buf = Vec::with_capacity(256);
+    let mut tmp = [0u8; 128];
+    loop {
+        let read = stream.read(&mut tmp).ok()?;
+        if read == 0 {
+            return None;
+        }
+        buf.extend_from_slice(&tmp[..read]);
+        if let Some(header_end) = buf.windows(4).position(|window| window == b"\r\n\r\n") {
+            let headers = String::from_utf8_lossy(&buf[..header_end]).to_ascii_lowercase();
+            if !(headers.contains(" 204 ") || headers.contains(" 200 ")) {
+                return None;
+            }
+            let length = headers
+                .lines()
+                .find_map(|line| line.strip_prefix("content-length:"))
+                .and_then(|value| value.trim().parse::<usize>().ok())
+                .unwrap_or(0);
+            let body = buf.len().saturating_sub(header_end + 4);
+            if body >= length {
+                return Some(());
+            }
+        }
+        if buf.len() > 4096 {
+            return None;
+        }
+    }
 }
 
 pub(crate) fn summarize_channel(samples: &[u128], attempts: u32) -> ChannelQuality {
@@ -249,6 +359,73 @@ pub(crate) fn summarize_channel(samples: &[u128], attempts: u32) -> ChannelQuali
         (drift / (samples.len() - 1) as f64).round() as u32
     };
     ChannelQuality { ping_ms: Some(ping_ms), jitter_ms, packet_loss }
+}
+
+#[cfg(windows)]
+fn icmp_send_echo(ip: std::net::Ipv4Addr) -> Option<u32> {
+    #[repr(C)]
+    struct IpOptionInformation {
+        ttl: u8,
+        tos: u8,
+        flags: u8,
+        options_size: u8,
+        options_data: *mut std::ffi::c_void,
+    }
+    #[repr(C)]
+    struct IcmpEchoReply {
+        address: u32,
+        status: u32,
+        round_trip_time: u32,
+        data_size: u16,
+        reserved: u16,
+        data: *mut std::ffi::c_void,
+        options: IpOptionInformation,
+    }
+    unsafe {
+        let handle = IcmpCreateFile();
+        if handle.is_null() || handle == (-1isize as *mut std::ffi::c_void) {
+            return None;
+        }
+        let payload = [0u8; 32];
+        let mut reply = [0u8; 128];
+        let dest = u32::from_le_bytes(ip.octets());
+        let written = IcmpSendEcho(
+            handle,
+            dest,
+            payload.as_ptr() as *mut std::ffi::c_void,
+            payload.len() as u16,
+            std::ptr::null_mut(),
+            reply.as_mut_ptr() as *mut std::ffi::c_void,
+            reply.len() as u32,
+            2000,
+        );
+        IcmpCloseHandle(handle);
+        if written == 0 {
+            return None;
+        }
+        let parsed = &*(reply.as_ptr() as *const IcmpEchoReply);
+        if parsed.status != 0 {
+            return None;
+        }
+        Some(parsed.round_trip_time.max(1).min(60_000))
+    }
+}
+
+#[cfg(windows)]
+#[link(name = "iphlpapi")]
+extern "system" {
+    fn IcmpCreateFile() -> *mut std::ffi::c_void;
+    fn IcmpCloseHandle(handle: *mut std::ffi::c_void) -> i32;
+    fn IcmpSendEcho(
+        handle: *mut std::ffi::c_void,
+        dest: u32,
+        request_data: *mut std::ffi::c_void,
+        request_size: u16,
+        request_options: *mut std::ffi::c_void,
+        reply_buffer: *mut std::ffi::c_void,
+        reply_size: u32,
+        timeout: u32,
+    ) -> u32;
 }
 
 fn probe_port() -> u16 {
