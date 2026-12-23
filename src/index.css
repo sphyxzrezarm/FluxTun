@@ -2631,6 +2631,26 @@ html.app-suspended .icon-busy {
   color: var(--text);
 }
 
+.telegram-link {
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  gap: 8px;
+  min-height: 36px;
+  height: auto;
+  padding: 8px 16px;
+  line-height: 1.2;
+  white-space: nowrap;
+  overflow: visible;
+}
+
+.telegram-link svg {
+  flex-shrink: 0;
+  width: 16px;
+  height: 16px;
+  display: block;
+}
+
 .telegram-icon-btn {
   width: 22px;
   height: 22px;
@@ -2865,6 +2885,26 @@ html.app-suspended .icon-busy {
 
 .glass-pill:active {
   transform: scale(0.96);
+}
+
+.telegram-link.glass-pill {
+  display: inline-flex !important;
+  align-items: center;
+  justify-content: center;
+  gap: 8px;
+  min-height: 36px;
+  height: auto !important;
+  padding: 8px 16px !important;
+  line-height: 1.2;
+  white-space: nowrap;
+  overflow: visible !important;
+}
+
+.telegram-link.glass-pill svg {
+  flex-shrink: 0;
+  width: 16px;
+  height: 16px;
+  display: block;
 }
 
 .shell[data-theme="light"] .glass-pill {

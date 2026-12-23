@@ -8,7 +8,6 @@ use tauri::{AppHandle, Emitter, Manager};
 
 use crate::commands::{self, AppState};
 use crate::core;
-use crate::models::mixed_port;
 
 const WM_APP: u32 = 0x8000;
 const WM_HOTKEY: u32 = 0x0312;
@@ -419,18 +418,13 @@ struct TunnelPorts {
 fn tunnel_ports(app: &AppHandle) -> TunnelPorts {
     let state = app.state::<AppState>();
     let session = commands::lock(&state.inner);
-    let http_port = if session.core.listen_port != 0 {
-        session.core.listen_port
-    } else {
-        mixed_port(&session.store.db.settings)
-    };
     let socks_port = if session.core.socks_port != 0 {
         session.core.socks_port
     } else {
-        http_port
+        session.core.listen_port
     };
     TunnelPorts {
-        connected: session.core.status == "connected",
+        connected: session.core.status == "connected" || session.core.status == "connecting",
         socks_port,
     }
 }
@@ -486,8 +480,21 @@ pub async fn probe_exit(app: &AppHandle) -> Option<PublicExit> {
         return None;
     }
     remember_exit(&hit);
-    publish(app);
+    publish_exit(app, &hit);
     Some(hit)
+}
+
+fn publish_exit(app: &AppHandle, hit: &PublicExit) {
+    publish(app);
+    crate::window_state::emit_main(
+        app,
+        "exit-info",
+        serde_json::json!({
+            "ip": hit.ip,
+            "country": hit.country,
+            "code": hit.code
+        }),
+    );
 }
 
 fn lookup_loop(app: AppHandle, generation: u64, delay: bool) {
@@ -498,7 +505,7 @@ fn lookup_loop(app: AppHandle, generation: u64, delay: bool) {
         release_lookup(generation);
         return;
     }
-    let waits: &[u64] = &[0, 800, 800];
+    let waits: &[u64] = &[0, 800, 800, 800, 800];
     for (index, wait) in waits.iter().copied().enumerate() {
         if index > 0 {
             thread::sleep(Duration::from_millis(wait));
@@ -518,7 +525,7 @@ fn lookup_loop(app: AppHandle, generation: u64, delay: bool) {
                 return;
             }
             remember_exit(&hit);
-            publish(&app);
+            publish_exit(&app, &hit);
             release_lookup(generation);
             return;
         }
@@ -589,33 +596,41 @@ async fn probe_tunnel(ports: &TunnelPorts) -> Option<PublicExit> {
     if !ports.connected || ports.socks_port == 0 {
         return None;
     }
-    let socks = proxy_client(&format!("socks5h://127.0.0.1:{}", ports.socks_port), true);
-    for url in ["https://ipwho.is/", "https://ipinfo.io/json"] {
-        if let Some(hit) = ask_json(socks.as_ref(), url).await {
+    let socks = socks_client(ports.socks_port)?;
+    for url in [
+        "https://ipinfo.io/json",
+        "https://ipwho.is/",
+        "https://api.ip.sb/geoip",
+        "http://ip-api.com/json",
+        "https://api.ipify.org?format=json",
+    ] {
+        if let Some(hit) = ask_json(Some(&socks), url).await {
+            if !hit.code.is_empty() || url.contains("ipify") {
+                return Some(hit);
+            }
+            if let Some(traced) = ask_trace(Some(&socks)).await {
+                return Some(PublicExit {
+                    ip: hit.ip,
+                    country: traced.country,
+                    code: traced.code,
+                });
+            }
             return Some(hit);
         }
     }
-    ask_trace(socks.as_ref()).await
+    ask_trace(Some(&socks)).await
 }
 
-fn proxy_client(proxy_url: &str, enabled: bool) -> Option<reqwest::Client> {
-    if !enabled {
-        return None;
-    }
-    let proxy = reqwest::Proxy::all(proxy_url).ok()?;
-    exit_client(Some(proxy))
-}
-
-fn exit_client(proxy: Option<reqwest::Proxy>) -> Option<reqwest::Client> {
-    let mut builder = reqwest::Client::builder()
+fn socks_client(socks_port: u16) -> Option<reqwest::Client> {
+    let proxy = reqwest::Proxy::all(format!("socks5h://127.0.0.1:{socks_port}")).ok()?;
+    reqwest::Client::builder()
         .timeout(Duration::from_secs(4))
         .connect_timeout(Duration::from_secs(2))
         .no_proxy()
-        .user_agent(concat!("FluxTun/", env!("CARGO_PKG_VERSION")));
-    if let Some(proxy) = proxy {
-        builder = builder.proxy(proxy);
-    }
-    builder.build().ok()
+        .proxy(proxy)
+        .user_agent(concat!("FluxTun/", env!("CARGO_PKG_VERSION")))
+        .build()
+        .ok()
 }
 
 async fn ask_json(client: Option<&reqwest::Client>, url: &str) -> Option<PublicExit> {
@@ -652,11 +667,26 @@ fn parse_public_exit(body: &serde_json::Value) -> Option<PublicExit> {
     if body.get("success") == Some(&serde_json::Value::Bool(false)) {
         return None;
     }
-    let ip = body.get("ip").and_then(|value| value.as_str()).unwrap_or("").trim().to_string();
+    if body.get("status").and_then(|value| value.as_str()) == Some("fail") {
+        return None;
+    }
+    let ip = body
+        .get("ip")
+        .or_else(|| body.get("query"))
+        .and_then(|value| value.as_str())
+        .unwrap_or("")
+        .trim()
+        .to_string();
     if ip.parse::<std::net::IpAddr>().is_err() {
         return None;
     }
-    let country_code = body.get("country_code").and_then(|value| value.as_str()).unwrap_or("").trim().to_string();
+    let country_code = body
+        .get("country_code")
+        .or_else(|| body.get("countryCode"))
+        .and_then(|value| value.as_str())
+        .unwrap_or("")
+        .trim()
+        .to_string();
     let country_field = body.get("country").and_then(|value| value.as_str()).unwrap_or("").trim().to_string();
     let (code, country) = if country_code.len() == 2 {
         (country_code.to_uppercase(), country_field)
@@ -975,6 +1005,9 @@ mod tests {
         assert!(info.country.is_empty());
         let ipify = parse_public_exit(&serde_json::json!({"ip": "192.0.2.10"})).unwrap();
         assert_eq!(ipify.ip, "192.0.2.10");
+        let ip_api = parse_public_exit(&serde_json::json!({"query": "198.51.100.9", "countryCode": "DE", "country": "Germany"})).unwrap();
+        assert_eq!(ip_api.ip, "198.51.100.9");
+        assert_eq!(ip_api.code, "DE");
         assert!(parse_public_exit(&serde_json::json!({"ip": "not-an-ip"})).is_none());
     }
 }

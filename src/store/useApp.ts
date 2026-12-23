@@ -330,6 +330,10 @@ export const useApp = create<AppStore>((set, get) => ({
       if (!name) return;
       get().pushToast(t(language(), "failoverToast").replace("{name}", name));
     }));
+    unsubs.push(listenEvent<ExitInfo>("exit-info", (exitInfo) => {
+      if (!exitInfo?.ip) return;
+      set({ exitInfo });
+    }));
     unsubs.push(listenEvent<Traffic>("traffic", (traffic) => {
       if (isSuspended()) return;
       set((store) => {

@@ -150,10 +150,29 @@ pub(crate) fn game_voice_split(settings: &Settings) -> (Vec<String>, Vec<String>
     (voice, games)
 }
 
+pub(crate) fn ip_check_domains() -> Vec<&'static str> {
+    vec![
+        "api.ipify.org",
+        "ipify.org",
+        "ipinfo.io",
+        "api.ip.sb",
+        "ip.sb",
+        "ifconfig.me",
+        "ip-api.com",
+        "ipwho.is",
+    ]
+}
+
 fn route_rules(split: &Split, server: &ServerNode, settings: &Settings) -> Vec<Value> {
     let mut rules = vec![
         json!({ "action": "sniff" }),
         json!({ "protocol": "dns", "action": "hijack-dns" }),
+        json!({
+            "domain": ip_check_domains(),
+            "domain_suffix": ["ipify.org", "ipinfo.io", "ip.sb", "ifconfig.me", "ip-api.com", "ipwho.is"],
+            "action": "route",
+            "outbound": "proxy"
+        }),
     ];
     let endpoint = server.server.trim();
     if is_ip(endpoint) {
@@ -636,6 +655,11 @@ mod tests {
         assert!(rules.contains("hijack-dns"));
         assert!(rules.contains("ip_is_private"));
         assert!(rules.contains("de.example"));
+        assert!(rules.contains("api.ipify.org"));
+        assert!(rules.contains("ipinfo.io"));
+        let ip_check = cfg["route"]["rules"].as_array().unwrap().iter().position(|rule| rule.to_string().contains("api.ipify.org")).unwrap();
+        let app_direct = cfg["route"]["rules"].as_array().unwrap().iter().position(|rule| rule.to_string().contains("fluxtun.exe")).unwrap();
+        assert!(ip_check < app_direct);
         assert_eq!(cfg["outbounds"][0]["domain_resolver"], "bootstrap");
     }
 

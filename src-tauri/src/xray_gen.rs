@@ -129,9 +129,17 @@ fn routing_rules(server: &ServerNode, settings: &Settings) -> Vec<Value> {
     let (domains, direct_processes, proxy_processes) = route_exceptions(settings);
     let mut rules = vec![json!({
         "type": "field",
+        "domain": crate::config_gen::ip_check_domains()
+            .into_iter()
+            .map(|host| format!("domain:{host}"))
+            .collect::<Vec<_>>(),
+        "outboundTag": "proxy"
+    })];
+    rules.push(json!({
+        "type": "field",
         "ip": ["geoip:private"],
         "outboundTag": "direct"
-    })];
+    }));
     rules.push(endpoint_rule(server));
     if settings.mode == "tun" {
         rules.push(json!({
@@ -393,6 +401,13 @@ mod tests {
         let tun = plan.config["inbounds"].as_array().unwrap().iter().find(|item| item["protocol"] == "tun").unwrap();
         assert_eq!(tun["settings"]["name"], "FluxTunXray");
         assert_eq!(tun["settings"]["mtu"], 1400);
+        let rules = plan.config["routing"]["rules"].as_array().unwrap();
+        let text = serde_json::to_string(&plan.config).unwrap();
+        assert!(text.contains("api.ipify.org"));
+        let ip_check = rules.iter().position(|rule| rule.to_string().contains("api.ipify.org")).unwrap();
+        let app_direct = rules.iter().position(|rule| rule.to_string().contains("fluxtun.exe")).unwrap();
+        assert!(ip_check < app_direct);
+        assert_eq!(rules[ip_check]["outboundTag"], "proxy");
         if let Some(iface) = crate::netiface::physical_adapter() {
             let proxy = plan.config["outbounds"].as_array().unwrap().iter().find(|item| item["tag"] == "proxy").unwrap();
             let direct = plan.config["outbounds"].as_array().unwrap().iter().find(|item| item["tag"] == "direct").unwrap();

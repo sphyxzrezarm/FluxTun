@@ -291,10 +291,10 @@ export function SettingsView() {
                   </div>
                   <button
                     type="button"
-                    className="telegram-link glass-pill mt-2 h-8 px-3 text-[12.5px] font-semibold"
+                    className="telegram-link glass-pill mt-2 text-[12.5px] font-semibold"
                     onClick={() => void api.openExternal("https://t.me/sphyx_dev")}
                   >
-                    <TelegramIcon width={14} height={14} />
+                    <TelegramIcon width={16} height={16} />
                     <span>{t(lang, "telegramChannel")} · {t(lang, "telegramDev")}</span>
                   </button>
                 </div>

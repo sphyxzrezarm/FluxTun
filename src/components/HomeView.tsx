@@ -86,7 +86,7 @@ export function HomeView() {
       if (timer || isSuspended()) return;
       timer = window.setInterval(() => void refreshExit(), 15000);
     };
-    const retries = [1200].map((delay) => window.setTimeout(() => void refreshExit(), delay));
+    const retries = [1200, 2000, 2800, 3600, 4400].map((delay) => window.setTimeout(() => void refreshExit(), delay));
     if (!isSuspended()) {
       void refreshExit();
     }
